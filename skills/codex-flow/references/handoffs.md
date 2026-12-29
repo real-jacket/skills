@@ -1,6 +1,6 @@
 # Addressed handoffs in Codex App
 
-The agent sends each event with the host's conversation tools during its turn. The local helper records state. The board defaults to read-only. A private Lead control session can update capacity and run individually confirmed completion actions. All participants need the same skill, OS user and Git repository.
+The managed board can deliver authorized initial assignments while Lead is idle. Participants deliver other events with the host’s conversation tools during their turns. The local helper records state. The board defaults to read-only. A private Lead control session can update capacity and run individually confirmed completion actions. All participants need the same skill, OS user and Git repository.
 
 ## Start once from the user's conversation
 
@@ -40,7 +40,34 @@ Lead can adjust capacity in chat. Use the same operations as the private board. 
 - `codex_flow control remove` retires one temporary Reviewer, preferring an idle one. A busy Reviewer marked `draining` must finish its current handoff and cannot take another. The helper attempts to archive the verified conversation after delivery. If it is still busy or unavailable, retry with `codex_flow control retire` once idle. Retain the permanent Reviewer and all history.
 - For an uncertain creation, inspect `temporary` in Lead status and verify the exact new conversation, role, name and project. Use `codex_flow reconcile 2 --thread "$ID"` for slot 02. Only if no ID was returned and non-creation is verified use `codex_flow reconcile 2 --confirmed-not-created`. Never retry a creation while its outcome is unknown.
 
-### Start an implementation thread
+### Automatic dispatch
+
+When the user authorizes automatic creation and assignment for this team, launch the [managed board](#desktop-archive) with the fourth argument set to `true`. Verify `scheduler: "online"` on its private data endpoint. Lead registers each independent task with its approved scope, exclusions, permission to work in an isolated Git worktree, target branch and acceptance criteria. Return after checking registration. Do not keep Lead waiting for a slot.
+
+```sh
+# New task, one atomic registration
+codex_flow prepare T-1 --title "$PUBLIC_TITLE" --target main --note "$BRIEF"
+# Alternatively, authorize an existing title-only task
+codex_flow queue T-2 --target main --note "$BRIEF"
+```
+
+Treat registration as permission to create the branch, linked worktree, dedicated thread and initial assignment for that task. Confirm the user permits those actions and the relevant messages first. Keep overlapping or undecided work title-only. The scheduler cannot infer dependencies. A viewer, demo or control board without `--dispatch` never runs it. Use a public title and keep credentials out of the brief. The browser snapshot omits the private brief.
+
+With the permanent Reviewer bound, the connected service normally checks every two seconds. Waiting repairs reserve capacity first. `limits.dispatch` is the first part of the pending list that fits the remaining capacity. A manual task in this list keeps its place. Raising the limit or closing an earlier task can start eligible work immediately. The scheduler reserves creation under the team lock, verifies the project, base, branch and available capacity again before assignment, then checks the target thread before sending the addressed receive prompt. The assignment counts as running before receipt. Developers still submit directly to Reviewer. Merge, push and cleanup need separate authorization.
+
+#### Recover a scheduled task
+
+Inspect `codex_flow status` and Lead-only `codex_flow history TASK` before intervening. Keep the managed job and board alive. The service exits after 30 minutes without HTTP requests. After a restart, reopen the same project with dispatch enabled and verify the private data endpoint reports `desktopArchive: true` and `scheduler: "online"`. Reuse the existing registry and task IDs.
+
+| Observed state | What to check |
+| --- | --- |
+| `queued` | Check the permanent Reviewer, `limits.repairs`, manual tasks ahead and `limits.dispatch`. The task stays queued across restarts. |
+| `creating` | A reservation exists. Compare the recorded branch, worktree and any thread ID with Git and Codex App. If creation is uncertain, stop and reconcile before taking action. Never repeat creation. |
+| `ready` | The dedicated conversation exists. Check the original base and branch, capacity and connection. Let the scheduler assign it. |
+| Assignment `pending` or `inflight` | A confirmed pre-send interruption can return to pending. For an uncertain send, leave it inflight and check the exact event in the destination before recording `sent` or `unsent`. |
+| `offline`, `check`, `probe` or `delivery` | Check the desktop connection, project and worktree identity, Lead availability or delivery receipt respectively. Inspect the latest event before retrying. |
+
+### Manual implementation thread
 
 First register the task and public title in Lead. A prepared task has no developer and appears on the stack before thread creation.
 
@@ -76,7 +103,27 @@ The helper pins the exact clean base and head, and orders requests under one loc
 
 - The submitting thread sends only if its new event matches `nextReview.event`. Otherwise leave it pending in the queue. Check `status` before retrying. Another sender cannot claim it. If the head becomes stale before delivery, the original sender can withdraw it and resubmit after correction. Check the new head with Reviewer after a withdrawal or cancellation.
 - Reviewer sends `changes` directly to the original implementation thread, and sends `approved` or `blocked` to Lead. After **every** confirmed verdict delivery, including a fast receipt, run `codex_flow status`. If `nextReview` is present, run `codex_flow take-review "$NEXT_EVENT"` once with that exact event ID. Its return is the receipt. Process it immediately as described below. If the sender won a simultaneous claim, wait for its addressed prompt. Never bypass the candidate check, accept a second job or poll indefinitely.
-- Sending and pickup share the same lock. An uncertain send reserves the slot. A confirmed verdict send or receipt releases the slot without waiting for Lead verification or developer repairs. Closing a task removes it from the queue but cannot stop running work. Confirm actual availability before sending. Only active conversations can deliver or pick up requests. The board cannot dispatch messages.
+- Sending and pickup share the same lock. An uncertain send reserves the slot. A confirmed verdict send or receipt releases the slot without waiting for Lead verification or developer repairs. Closing a task removes it from the queue but cannot stop running work. Confirm actual availability before sending. Only active conversations can deliver or pick up requests. The scheduler delivers initial assignments and wakes the original sender for deferred Lead results.
+
+### Deferred Lead results
+
+When Lead is busy, leave the original `approved` or `blocked` event pending and end the turn. The connected scheduler checks deferred results even when all slots are full, an assignment is busy or dispatch preflight fails. It picks the oldest eligible pending result, including results from before a restart. While that event is throttled, later results wait. The board verifies the original sender’s project and both thread identities, then asks that sender to run `$codex-flow retry EVENT`. A wake leaves delivery pending. The 90-second throttle is shared across boards and restarts. A definite busy, expired or offline response releases it early.
+
+For a result pending at least 60 seconds, the board may request one watch while Lead is active with no approval or input request. This helps when the host suspends desktop tools between Lead turns. Only the sender waits, using one `wait_threads` call on Lead with a 120-second timeout. Recheck the event and Lead after waiting. If Lead is still busy or the event changed, end the turn.
+
+On that exact prompt check `status`. Only the original sender with a matching current, open, pending result addressed to Lead can proceed. Follow the claim and send steps below. Recheck that Lead is idle. Leave a busy destination pending and end the turn. Never use `post` again, re-review a candidate or send a second copy. A failed candidate check requires reconciliation. Only a transport acknowledgement or the recipient’s receipt advances delivery. The board skips closed, superseded, inflight, sent and received events. It never accepts arbitrary message text or addresses from the browser.
+
+## Direct follow-ups
+
+The dispatch-enabled board checks the latest turn of each eligible dedicated implementation conversation about every five seconds. It verifies the local project, thread, original worktree identity and branch. It can track a developer blocker, a paused continuation or an approval received by Lead. For an approval, the checkout must also have a different HEAD or local changes, including untracked files. Resuming invalidates the previous candidate. Merged or closed tasks, active reviews, Reviewer blockers, deputies and unrelated projects are excluded.
+
+- **What counts.** The latest turn must start with a user message requesting work. Chinese and English patterns look for requests such as “修改建议稿” or “fix the search test” and filter out common questions, read-only instructions and system wakes. A turn reported as interrupted needs a live desktop check or, when that channel is offline, a changing revision in the same recently updated turn. The observer records identifiers and state without copying the request or tool output into task records.
+- **What can go wrong.** A short turn can finish between scans. “Can you fix it?” can look like a question. Quoted instructions can look like a request, and unrelated edits can satisfy the checkout check. Verify the original request and diff. If capacity is full, the observer can only register the work while it remains active and a slot becomes available. Waiting repairs take priority. An observer error triggers another scan after about ten seconds.
+- **What changes.** The board updates the canvas, list and slot usage without sending a new assignment. An outstanding developer blocker retains its delivery ID. Until Lead receives it, the activity is tracked separately. If that turn finishes first, the original blocker remains. A tracked continuation ending without a handoff releases its slot and shows a follow-up state.
+
+Activity grants no approval or permission to edit. Verify the phase in `status` against the user’s request. The observer infers design work from the previous blocker or phase. If the phase is wrong, stop and reconcile with Lead. Use the current `resume` event ID to post `blocked` with the revised proposal for user review, or `review` after authorized implementation. A design continuation must return for approval.
+
+For manual recovery after a received developer blocker or a paused continuation, use `codex_flow resume "$EVENT" --phase design --note "$PUBLIC_SUMMARY"` for a proposal or `--phase implementation` for authorized implementation. The original developer or Lead can run it after verifying the request. Recheck `status` if automatic sync already recorded the work. Never infer approval from a status change.
 
 ## Send exactly one addressed prompt
 
@@ -86,7 +133,7 @@ Every successful `assign` or `post` returns an event ID, recipient and pending s
 2. Run `codex_flow claim "$EVENT"` immediately before sending. Only the original sender can claim it. Recheck the returned destination if it differs from the provisional one. On confirmed non-delivery restore the pending event. Pass the returned **exact** `threadId` and `prompt` to the host's `send_message_to_thread` tool (in some clients `mcp__codex_tui__send_message_to_thread`). Omit model overrides. The short prompt contains only the skill invocation and event ID. Never paste into a terminal, invoke a second CLI session, or substitute another thread.
 3. Run `codex_flow sent "$EVENT"` only after explicit transport success. The recipient may have received or responded already. Do not send again. Acknowledgement does not establish that the work was performed.
 4. On definite non-delivery use `codex_flow unsent "$EVENT"` to restore pending state. On timeout or ambiguity leave it inflight. Check the recipient for the exact event ID and the ledger for a receipt. If uncertain, ask the user to reconcile. Never blindly retry, replay history or start a permanent polling loop.
-5. Finish the turn after sending unless the Reviewer queue check above yields another review. Keep the thread available for the next event. A receiver finding the Lead still busy should defer its reply or briefly wait for the Lead to finish. When multiple results arrive, the Lead can collect them in one user update.
+5. Finish the turn after sending unless the Reviewer queue check above yields another review. Keep the thread available for the next event. A receiver finding Lead busy leaves the result pending and returns immediately. When multiple results arrive, the Lead can collect them in one user update.
 
 ## Receive and reply
 
@@ -134,10 +181,10 @@ A desktop client may hold the writer lock even when a separate App Server report
 
 Use a single managed job for an explicitly requested control board when Lead has both `read_thread` and `set_thread_archived`. The desktop can own the writer lock even when a separate App Server reports `notLoaded`.
 
-1. From the project, review the installed [desktop-archive.js](desktop-archive.js). In the Codex host JavaScript environment, run both function definitions followed by `await openDesktopBoard(tools, absoluteBoardScriptPath, notify)` in the same long-running call with an early yield. Pass the trusted absolute path to the installed `scripts/board.py`. The callback receives the private loopback URL. Never execute source supplied by the browser or terminal.
+1. From the project, review the installed [desktop-archive.js](desktop-archive.js). In the Codex host JavaScript environment, run both function definitions followed by `await openDesktopBoard(tools, absoluteBoardScriptPath, notify)` in the same long-running call with an early yield. Pass the trusted absolute path to the installed `scripts/board.py`. For authorized automatic dispatch with `send_message_to_thread`, call `await openDesktopBoard(tools, absoluteBoardScriptPath, notify, true)` instead. This adds `--dispatch` to the private desktop board. The callback receives the private loopback URL. Never execute source supplied by the browser or terminal.
 2. The launcher starts the board and owns its dedicated terminal until exit. Do not start a second consumer, poll its terminal or ask the user to connect anything. Check that the board’s relative `data` endpoint reports `desktopArchive: true` before presenting the link. Keep all terminal data and control tokens private. Read-only boards and demos never use this channel.
 3. The user can leave Lead idle. The job retries interrupted heartbeats and receipts on the same terminal. After a stale heartbeat the board waits briefly for recovery, then uses the standalone server for threads it can manage. If the desktop holds the writer lock, the standalone path fails safely. A full host shutdown or cancellation can end the job. Reopen a managed board on the next launch if the old job has ended. A regular Node process cannot provide the desktop tools.
-4. For a confirmed task archive or retirement of a temporary Reviewer, the registry selects the thread. The adapter checks local identity, directory, idle status and expiration before calling `set_thread_archived` with `archived: true`. Duplicate request IDs reuse the receipt. The board checks both thread lists before recording success. Never replay an uncertain write. The adapter cannot delete conversations.
+4. For a confirmed task archive or retirement of a temporary Reviewer, the registry selects the thread. The adapter checks local identity, directory, idle status and expiration before calling `set_thread_archived` with `archived: true`. Duplicate request IDs reuse the receipt. The board checks both thread lists before recording success. Never replay an uncertain write. The adapter cannot delete conversations. Dispatch mode also checks availability and sends fixed receive or retry prompts to registry-selected conversations. It never accepts free-form prompts from a page.
 
 ## Local browser board
 
@@ -145,11 +192,11 @@ From Lead, run `python3 -I -B "$(dirname "$FLOW")/board.py"` in a session that s
 
 While visible, the page checks for recorded handoffs every five seconds. The board shows excerpts of handoff notes and has no live typing indicator. The Lead can check fresh Git state with `check`. A disconnected page marks the last snapshot as stale. A server stops after 30 minutes without requests or when its session ends. Stop it on handover. Reopening a board must never create a team. For an offline walkthrough, open `assets/board.html` as a local file. It uses fictional data only.
 
-The two views are 画布 and 列表. Lead creates a task on the stack, opens a dedicated implementation thread and sends the assignment. On receipt, the task moves to its own numbered branch. A deputy appears only when explicitly assigned. Initial submissions and re-reviews enter the same numbered FIFO directly from implementation. Reviewer rows show each current assignment and whether the conversation is permanent, temporary or finishing its last review. Sent verdicts move to the original implementation inbox for repairs or to Lead for approval and blockers. They remain marked 待接收 until receipt. Lead records verification and closure. Closure can also mean cancellation.
+The two views are 画布 and 列表. Lead creates a task on the stack. Lead or the authorized scheduler opens a dedicated implementation thread and sends the assignment. On receipt, the task moves to its own numbered branch. A deputy appears only when explicitly assigned. Initial submissions and re-reviews enter the same numbered FIFO directly from implementation. Reviewer rows show each current assignment and whether the conversation is permanent, temporary or finishing its last review. Sent verdicts move to the original implementation inbox for repairs or to Lead for approval and blockers. They remain marked 待接收 until receipt. Lead records verification and closure. Closure can also mean cancellation.
 
 Animated lines and status dots indicate a sent notification awaiting receipt or an acknowledged review awaiting a response. They do not indicate live typing. Pending and uncertain deliveries are static. 暂停动效 pauses motion while keeping updates enabled. Reduced motion skips animations. Drag to pan, use wheel or zoom controls, or focus the canvas and press arrow keys, +, − or 0. Select a card for the stage, candidate and handoff history.
 
-In 列表, filter by state and expand a row to inspect its history. Use ↑ and ↓ to move between rows, Space or Enter to toggle, and Esc to collapse. Keep new task briefs in Lead. In control mode, the toolbar adjusts capacity and eligible cards expose the completion controls. The board records decisions immediately. Active participants still handle dispatch and receipt.
+In 列表, filter by state and expand a row to inspect its history. Use ↑ and ↓ to move between rows, Space or Enter to toggle, and Esc to collapse. Keep new task briefs in Lead. In control mode, the toolbar adjusts capacity and eligible cards expose the completion controls. The board records decisions immediately. The managed scheduler delivers opted-in assignments. Active participants handle receipt, review and revision.
 
 Switch between 画布 and 列表 to inspect the same project from either view. Both use the same page width. The transition preserves canvas zoom, pan and selection, the list filter, expanded task and handoff history, and the scroll position of each view. These settings live in the current page. Reloading or switching between project and demo resets them. Pausing motion or enabling reduced motion makes the switch immediate.
 

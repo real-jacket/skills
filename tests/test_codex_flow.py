@@ -104,9 +104,13 @@ for line in sys.stdin:
         elif method == "thread/name/set":
             rows[key]["name"] = p["name"]
         state.write_text(json.dumps(rows))
+    elif method == "thread/turns/list":
+        assert p["limit"] == 1 and p["sortDirection"] == "desc"
+        sample = json.loads((home / "turn.json").read_text())
+        result = dict(data=[sample], itemsRevision=sample.get("revision"))
     elif method == "thread/list":
         assert p["currentAccountOnly"] and p["useStateDbOnly"]
-        result = dict(data=[dict(id=k, **rows[k]) for k in p["includedThreadIds"] if k in rows and rows[k].get("archived", False) == p["archived"]])
+        result = dict(data=[dict(id=k, **rows[k]) for k in p["includedThreadIds"] if k in rows and rows[k].get("archived", False) == p["archived"] and not ((home / "hide-empty").exists() and not p["archived"] and rows[k].get("name"))])
     else:
         assert method == "thread/metadata/update" and set(p) == {"threadId", "projectId"}
         key = p["threadId"]
@@ -118,6 +122,197 @@ for line in sys.stdin:
 ''')
         binary.chmod(0o700)
         return state
+
+
+    def scheduler_fixture(self):
+        from contextlib import chdir
+        from unittest.mock import patch, Mock
+        self.team()
+        state = self.local_app({LEAD: dict(cwd=str(self.main), projectId="project")})
+        self.enterContext(chdir(self.main))
+        self.enterContext(patch.dict(os.environ, self.env))
+        self.enterContext(patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]))
+        import board
+        root = board.flow.project(".")
+        with board.flow.registry(root, False) as data:
+            team = data["team"]
+        desktop = Mock()
+        desktop.connected.return_value = True
+        desktop.dispatch.return_value = "ok"
+        worker = board.scheduler.Scheduler(root, LEAD, team, desktop)
+        return worker, state, board.reader(root, LEAD, "demo")
+
+    def test_board_dispatch_on_release_private_brief_and_no_duplicate(self):
+        worker, state, read = self.scheduler_fixture()
+        self.flow(LEAD, "control", "limit", "--value", "1")
+        flags = ("--target", "main", "--note", "private instructions")
+        self.flow(LEAD, "prepare", "A", *flags)
+        self.flow(LEAD, "prepare", "B")
+        self.reject(REVIEW, "queue", "B", *flags)
+        self.flow(LEAD, "queue", "B", *flags)
+        self.reject(LEAD, "queue", "B", *flags)
+        self.reject(LEAD, "assign", "A", "--tree", self.tree, "--coder", CODER, *flags)
+        self.assertNotIn("private instructions", json.dumps(read()))
+        worker.desktop.connected.return_value = False
+        worker.tick()
+        self.assertEqual(len(json.loads(state.read_text())), 1)
+        worker.desktop.connected.return_value = True
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(worker.tick) for _ in range(2)]
+            for job in jobs:
+                job.result()
+        self.assertEqual(len(json.loads(state.read_text())), 2)
+        self.assertEqual(worker.desktop.dispatch.call_count, 1)
+        key, tree, event = worker.desktop.dispatch.call_args.args
+        self.assertNotEqual(tree, str(self.main))
+        self.assertEqual(self.git(tree, "rev-parse", "HEAD"), self.base)
+        self.assertEqual(self.flow(key, "receive", event, cwd=tree)["brief"], "private instructions")
+        self.assertNotIn("private instructions", json.dumps(read()))
+        worker.tick()
+        self.assertEqual(read()["limits"]["pending"], ["B"])
+        self.commit(Path(tree), "candidate")
+        self.flow(key, "post", event, "review", "--note", "checked", cwd=tree)
+        worker.tick()
+        worker.tick()
+        self.assertEqual(read()["limits"]["running"], ["B"])
+        self.assertEqual(worker.desktop.dispatch.call_count, 2)
+        key2, tree2, event2 = worker.desktop.dispatch.call_args.args
+        self.assertNotEqual(key2, key)
+        self.assertNotEqual(tree2, tree)
+        self.assertEqual(self.flow(key2, "receive", event2, cwd=tree2)["task"], "B")
+        self.assertEqual(len(json.loads(state.read_text())), 3)
+
+    def test_deferred_result_waits_for_idle_and_keeps_original_sender(self):
+        worker, state, read = self.scheduler_fixture()
+        rows = json.loads(state.read_text())
+        rows[CODER] = dict(cwd=str(self.tree), projectId="project")
+        state.write_text(json.dumps(rows))
+        assigned = self.flow(LEAD, "assign", "A", "--tree", self.tree, "--target", "main",
+                             "--coder", CODER, "--note", "scope")["id"]
+        self.relay(LEAD, assigned, CODER)
+        key = self.reply(CODER, assigned, "blocked")
+        worker.desktop.availability.return_value = "active"
+        worker.tick()
+        worker.desktop.retry.assert_not_called()
+        worker.desktop.availability.return_value = "idle"
+        worker.desktop.retry.side_effect = ["busy", "ok"]
+        worker.tick()
+        worker.tick()
+        worker.tick()
+        self.assertEqual(worker.desktop.retry.call_count, 2)
+        self.assertEqual(worker.desktop.retry.call_args.args, (CODER, str(self.tree), LEAD, str(self.main), key))
+        self.assertEqual(read()["tasks"][0]["events"][-1]["delivery"], "pending")
+        self.reject(LEAD, "claim", key)
+        self.assertEqual(self.flow(CODER, "claim", key)["threadId"], LEAD)
+        self.reject(CODER, "claim", key)
+        self.flow(CODER, "sent", key)
+        worker.tick()
+        self.assertEqual(self.flow(LEAD, "receive", key)["event"]["id"], key)
+        worker.tick()
+        self.assertEqual(worker.desktop.retry.call_count, 2)
+
+    def test_deferred_result_survives_busy_or_failing_dispatch(self):
+        worker, state, read = self.scheduler_fixture()
+        rows = json.loads(state.read_text())
+        rows[CODER] = dict(cwd=str(self.tree), projectId="project")
+        state.write_text(json.dumps(rows))
+        start = self.flow(LEAD, "assign", "A", "--tree", self.tree, "--target", "main",
+                          "--coder", CODER, "--note", "scope")["id"]
+        self.relay(LEAD, start, CODER)
+        key = self.reply(CODER, start, "blocked")
+        self.flow(LEAD, "prepare", "B", "--target", "main", "--note", "independent")
+        worker.desktop.availability.return_value = "idle"
+        worker.desktop.dispatch.return_value = "busy"
+        worker.desktop.retry.side_effect = ["busy", "ok"]
+        worker.tick()
+        worker.desktop.retry.assert_called_once_with(CODER, str(self.tree), LEAD, str(self.main), key, watch=False)
+        tree = Path(worker.desktop.dispatch.call_args.args[1])
+        (tree / "uncommitted").write_text("do not deliver")
+        with self.assertRaises(ValueError):
+            worker.tick()
+        self.assertEqual(worker.desktop.retry.call_count, 2)
+        self.assertEqual(worker.desktop.dispatch.call_count, 1)
+        self.assertEqual([t["events"][-1]["delivery"] for t in read()["tasks"]], ["pending", "pending"])
+        self.assertTrue(read()["tasks"][0]["events"][-1]["retrying"])
+
+    def test_deferred_old_head_watches_once_without_claiming_while_active(self):
+        worker, state, read = self.scheduler_fixture()
+        rows = json.loads(state.read_text())
+        rows[CODER] = dict(cwd=str(self.tree), projectId="project")
+        state.write_text(json.dumps(rows))
+        assigned = self.flow(LEAD, "assign", "A", "--tree", self.tree, "--target", "main",
+                             "--coder", CODER, "--note", "scope")["id"]
+        self.relay(LEAD, assigned, CODER)
+        key = self.reply(CODER, assigned, "blocked")
+        with worker.registry(True) as data:
+            data["tasks"]["A"]["events"][-1]["at"] -= 61
+        worker.desktop.availability.side_effect = ["busy", "active", "active", "idle"]
+        worker.desktop.retry.return_value = "ok"
+        worker.tick()
+        worker.desktop.retry.assert_not_called()
+        worker.tick()
+        worker.desktop.retry.assert_called_once_with(CODER, str(self.tree), LEAD, str(self.main), key, watch=True)
+        event = read()["tasks"][0]["events"][-1]
+        self.assertTrue(event["retrying"])
+        self.assertEqual(event["delivery"], "pending")
+        with worker.registry(True) as data:
+            data["tasks"]["A"]["events"][-1]["wakeAfter"] = 0
+        worker.tick()
+        self.assertEqual(worker.desktop.retry.call_count, 1)
+        worker.tick()
+        self.assertEqual(worker.desktop.retry.call_count, 2)
+        self.assertFalse(worker.desktop.retry.call_args.kwargs["watch"])
+
+    def test_deferred_results_order_and_exclusions(self):
+        worker, _, _ = self.scheduler_fixture()
+        from scheduler import next_result
+        def result(key, sender, kind, at, delivery="pending"):
+            return dict(id=key, sender=sender, recipient=LEAD, kind=kind, at=at, delivery=delivery)
+        with worker.registry() as data:
+            tasks = data["tasks"]
+            tasks["B"] = dict(closed=False, coder=OTHER, events=[result("second", REVIEW, "approved", 2)])
+            tasks["A"] = dict(closed=False, coder=CODER, events=[result("first", CODER, "blocked", 1)])
+            self.assertEqual(next_result(data), ("A", "first", CODER))
+            for delivery in ("inflight", "sent", "received"):
+                tasks["A"]["events"][-1]["delivery"] = delivery
+                self.assertEqual(next_result(data), ("B", "second", REVIEW))
+            tasks["B"]["closed"] = True
+            tasks["A"]["events"].append(result("bad", OTHER, "approved", 0))
+            self.assertIsNone(next_result(data))
+
+    def test_scheduler_stops_on_ambiguous_creation_or_delivery(self):
+        worker, state, read = self.scheduler_fixture()
+        self.flow(LEAD, "prepare", "A", "--target", "main", "--note", "A")
+        (self.home / "lost").touch()
+        with self.assertRaises((ValueError, OSError)):
+            worker.tick()
+        (self.home / "lost").unlink()
+        worker.tick()
+        self.assertEqual(read()["tasks"][0]["schedule"], "creating")
+        self.assertEqual(len(json.loads(state.read_text())), 1)
+        self.flow(LEAD, "prepare", "B", "--target", "main", "--note", "B")
+        worker.desktop.dispatch.return_value = None
+        worker.tick()
+        worker.tick()
+        self.assertEqual(worker.desktop.dispatch.call_count, 1)
+        self.assertEqual(read()["tasks"][1]["events"][-1]["delivery"], "inflight")
+
+    def test_scheduler_rechecks_capacity_and_preserves_manual_tasks(self):
+        worker, state, read = self.scheduler_fixture()
+        self.flow(LEAD, "prepare", "A")
+        self.flow(LEAD, "prepare", "B", "--target", "main", "--note", "B")
+        (self.home / "hide-empty").touch()
+        worker.create("B")
+        self.flow(LEAD, "control", "limit", "--value", "1")
+        worker.tick()
+        self.assertEqual(read()["limits"]["running"], [])
+        self.flow(LEAD, "close", "A")
+        worker.desktop.dispatch.side_effect = ["busy", "ok"]
+        worker.tick()
+        worker.tick()
+        self.assertEqual(worker.desktop.dispatch.call_count, 2)
+        self.assertEqual(len(json.loads(state.read_text())), 2)
+        self.assertEqual(read()["limits"]["running"], ["B"])
 
     def test_group_by_main_checkout_from_linked_tree_without_changing_checkout(self):
         rows = {k: dict(cwd=str(self.tree if k == CODER else self.main), projectId=None)
@@ -311,6 +506,197 @@ for line in sys.stdin:
         self.assertEqual(self.flow(LEAD, "sent", event)["delivery"], "received")
         self.reject(CODER, "receive", event)
         self.relay(CODER, blocked, LEAD)
+
+    def activity_fixture(self, note="待审定建议稿", approved=False):
+        import time
+        worker, state, read = self.scheduler_fixture()
+        start = self.assign()
+        self.relay(LEAD, start, CODER)
+        sender = CODER
+        if approved:
+            self.commit(self.tree, "v1")
+            start = self.reply(CODER, start, "review")
+            self.relay(CODER, start, REVIEW)
+            sender = REVIEW
+        key = self.flow(sender, "post", start, "approved" if approved else "blocked", "--note", note)["id"]
+        self.relay(sender, key, LEAD)
+        now = int(time.time())
+        with worker.registry(True) as data:
+            e = data["tasks"]["T-1"]["events"][-1]
+            e.update(at=now-60, updated=now-30)
+        rows = json.loads(state.read_text())
+        rows[CODER] = dict(cwd=str(self.tree), projectId="project", updatedAt=now)
+        state.write_text(json.dumps(rows))
+        worker.desktop.availability.return_value = "active"
+        turn = dict(id=str(uuid4()), startedAt=now-10, status="interrupted", completedAt=None, revision="a",
+                    items=[dict(type="userMessage", content=[dict(type="text", text="再优化一下 private words")])])
+        def sample(**changes):
+            (self.home / "turn.json").write_text(json.dumps(dict(turn, **changes)))
+        sample()
+        return worker, read, key, sample, state
+
+    def test_activity_sync_automatic_resume_once_stop_and_restart(self):
+        worker, read, key, sample, _ = self.activity_fixture()
+        with ThreadPoolExecutor(2) as pool:
+            for job in [pool.submit(worker.observer.scan) for _ in range(2)]:
+                job.result()
+        worker.observer.scan()
+        snapshot = read()
+        self.assertEqual(snapshot["limits"]["running"], ["T-1"])
+        events = snapshot["tasks"][0]["events"]
+        self.assertEqual([e["kind"] for e in events].count("resume"), 1)
+        self.assertTrue(events[-1]["observed"])
+        self.assertEqual(events[-1]["phase"], "design")
+        self.assertNotIn("private words", json.dumps(snapshot))
+        self.assertNotIn("observedTurn", json.dumps(snapshot))
+        worker.desktop.dispatch.assert_not_called()
+        worker.desktop.retry.assert_not_called()
+        self.reject(LEAD, "resume", key, "--phase", "implementation", "--note", "late")
+        event = self.flow(CODER, "status")["tasks"]["T-1"]["event"]
+        self.commit(self.tree, "candidate")
+        self.reject(CODER, "post", event["id"], "review", "--note", "too soon")
+        sample(status="completed", completedAt=event["at"])
+        worker.observer.scan()
+        worker.observer.scan()
+        self.assertFalse(read()["limits"]["running"])
+        self.assertEqual(read()["tasks"][0]["events"][-1]["kind"], "pause")
+        sample(id=str(uuid4()), startedAt=event["at"])
+        worker.observer.scan()
+        self.assertEqual(read()["limits"]["running"], ["T-1"])
+        self.assertEqual(read()["tasks"][0]["events"][-1]["phase"], "design")
+
+    def test_activity_sync_ignores_wakes_questions_stale_or_unverified_turns(self):
+        worker, read, key, sample, state = self.activity_fixture()
+        for text in ["进度怎么样了？", "不要修改代码", "为什么要继续优化", "$codex-flow retry " + key,
+                     "How did you fix it?", "修改了吗？", "收到，谢谢"]:
+            sample(items=[dict(type="userMessage", content=[dict(type="text", text=text)])])
+            worker.observer.scan()
+        sample(items=[dict(type="functionCallOutput", name="send_message_to_thread")])
+        worker.observer.scan()
+        sample(startedAt=1)
+        worker.observer.scan()
+        sample(status="completed", completedAt=1)
+        worker.observer.scan()
+        worker.desktop.availability.assert_not_called()
+        sample()
+        for status in ["idle", "busy", "expired", "mismatch"]:
+            worker.desktop.availability.return_value = status
+            worker.observer.scan()
+        rows = json.loads(state.read_text())
+        rows[CODER]["projectId"] = "other"
+        state.write_text(json.dumps(rows))
+        worker.desktop.availability.return_value = "active"
+        worker.observer.scan()
+        self.assertTrue(worker.observer.problem)
+        self.assertEqual(self.flow(LEAD, "status")["tasks"]["T-1"]["event"]["id"], key)
+        self.assertFalse(read()["limits"]["running"])
+
+    def test_activity_sync_independent_progress_and_handoff_win(self):
+        worker, read, key, sample, _ = self.activity_fixture(note="等待补充信息")
+        worker.desktop.connected.return_value = False
+        worker.observer.scan()
+        worker.observer.scan()
+        self.assertFalse(read()["limits"]["running"])
+        sample(revision="b")
+        worker.observer.scan()
+        event = self.flow(CODER, "status")["tasks"]["T-1"]["event"]
+        self.assertEqual(event["phase"], "implementation")
+        self.commit(self.tree, "ready")
+        self.reply(CODER, event["id"], "review")
+        sample(status="completed")
+        worker.observer.scan()
+        self.assertEqual(read()["tasks"][0]["events"][-1]["kind"], "review")
+        self.assertFalse(read()["limits"]["running"])
+
+    def test_activity_sync_capacity_and_concurrent_revise(self):
+        worker, read, key, sample, _ = self.activity_fixture()
+        self.flow(LEAD, "control", "limit", "--value", "1")
+        other = self.home / "other"
+        self.git(self.main, "worktree", "add", "-qb", "task-b", other)
+        self.flow(LEAD, "assign", "T-2", "--coder", OTHER, "--tree", other, "--target", "main", "--note", "b")
+        worker.observer.scan()
+        self.assertEqual(read()["limits"]["running"], ["T-2"])
+        self.flow(LEAD, "control", "limit", "--value", "2")
+        def race(*args):
+            self.reply(LEAD, key, "revise")
+            return "active"
+        worker.desktop.availability.side_effect = race
+        worker.observer.scan()
+        self.assertEqual(read()["tasks"][0]["events"][-1]["kind"], "revise")
+        self.assertEqual(read()["limits"]["running"], ["T-2"])
+
+    def test_activity_sync_during_pending_delivery_preserves_original_receipt(self):
+        worker, read, key, sample, _ = self.activity_fixture()
+        with worker.registry(True) as data:
+            data["tasks"]["T-1"]["events"][-1]["delivery"] = "pending"
+        worker.observer.scan()
+        self.assertEqual(read()["limits"]["running"], ["T-1"])
+        self.assertEqual(read()["tasks"][0]["events"][-2]["delivery"], "pending")
+        self.assertEqual(self.flow(CODER, "status")["tasks"]["T-1"]["event"]["id"], key)
+        self.relay(CODER, key, LEAD)
+        worker.observer.scan()
+        events = read()["tasks"][0]["events"]
+        self.assertEqual([e["kind"] for e in events][-2:], ["blocked", "resume"])
+        self.assertEqual(events[-2]["delivery"], "received")
+        self.assertEqual(read()["limits"]["running"], ["T-1"])
+        sample(status="completed")
+        worker.observer.scan()
+        self.assertEqual(read()["limits"]["running"], [])
+        self.assertEqual(read()["tasks"][0]["events"][-1]["kind"], "pause")
+
+    def test_activity_sync_approval_requires_real_checkout_change(self):
+        worker, read, key, sample, _ = self.activity_fixture(approved=True)
+        worker.observer.scan()
+        self.assertEqual(read()["tasks"][0]["events"][-1]["kind"], "approved")
+        (self.tree / "sample").write_text("changed")
+        worker.observer.scan()
+        self.assertEqual(read()["tasks"][0]["events"][-1]["kind"], "resume")
+        self.assertIsNone(self.flow(LEAD, "status")["tasks"]["T-1"]["candidate"])
+        self.reject(LEAD, "verified", key, "--note", "obsolete")
+
+    def test_direct_resume_design_requires_original_blocker_and_new_approval(self):
+        start = self.assign()
+        self.relay(LEAD, start, CODER)
+        block = self.reply(CODER, start, "blocked")
+        args = ("resume", block, "--phase", "design", "--note", "调整建议稿")
+        self.reject(CODER, *args)
+        self.relay(CODER, block, LEAD)
+        self.reject(OTHER, *args)
+        self.reject(REVIEW, *args)
+        (self.tree / "sample").write_text("in progress")
+        result = self.flow(LEAD, *args)
+        self.assertEqual(result["limits"]["running"], ["T-1"])
+        key = result["event"]["id"]
+        self.assertEqual(self.flow(CODER, "show", key)["event"]["phase"], "design")
+        self.reject(CODER, *args)
+        self.reject(LEAD, "claim", key)
+        self.commit(self.tree, "candidate")
+        self.reject(CODER, "post", key, "review", "--note", "too early")
+        again = self.reply(CODER, key, "blocked")
+        self.assertFalse(self.flow(LEAD, "status")["limits"]["running"])
+        self.relay(CODER, again, LEAD)
+        resumed = self.flow(CODER, "resume", again, "--phase", "implementation", "--note", "approved")
+        review = self.reply(CODER, resumed["event"]["id"], "review")
+        self.relay(CODER, review, REVIEW)
+        blocker = self.reply(REVIEW, review, "blocked")
+        self.relay(REVIEW, blocker, LEAD)
+        self.reject(LEAD, "resume", blocker, "--phase", "implementation", "--note", "invalid")
+
+    def test_direct_resume_honors_capacity_and_branch(self):
+        start = self.assign()
+        self.relay(LEAD, start, CODER)
+        block = self.reply(CODER, start, "blocked")
+        self.relay(CODER, block, LEAD)
+        args = ("resume", block, "--phase", "implementation", "--note", "continue")
+        self.flow(LEAD, "control", "limit", "--value", "1")
+        other = self.home / "other"
+        self.git(self.main, "worktree", "add", "-qb", "task-b", other)
+        self.flow(LEAD, "assign", "T-2", "--coder", OTHER, "--tree", other, "--target", "main", "--note", "b")
+        self.reject(CODER, *args)
+        self.flow(LEAD, "control", "limit", "--value", "2")
+        self.git(self.tree, "switch", "-qc", "wrong")
+        self.reject(LEAD, *args)
+        self.assertEqual(self.flow(LEAD, "status")["tasks"]["T-1"]["event"]["id"], block)
 
     def test_clean_candidate_checked_at_review_and_before_delivery(self):
         start = self.assign()

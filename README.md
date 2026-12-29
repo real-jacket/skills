@@ -27,6 +27,18 @@ Give Lead a task in the same conversation.
 
 Lead puts the task on the stack, then opens a dedicated implementation conversation when a slot is free. The default is two implementation slots and one permanent Reviewer. A deputy participates only on request.
 
+#### Enable automatic dispatch
+
+> Open a managed control board. Automatically assign the approved search test on main when a slot opens. Allow a separate worktree, a dedicated conversation and handoff messages. Keep other tasks manual.
+
+Lead records the scope and returns immediately. The managed board needs a live desktop connection and explicit dispatch permission. A viewer or a control board alone leaves dispatch off. Keep the board service running. It stops after 30 minutes without requests. [Setup and recovery](skills/codex-flow/references/handoffs.md#automatic-dispatch)
+
+- **Capacity.** Set 1–64 implementation slots (default 2). Waiting repairs have priority. A title-only task stays manual and can hold a place ahead of scheduled tasks. Lowering the limit lets active tasks finish.
+- **Deferred results.** When Lead is busy, the board asks the original sender to retry a pending approval or blocker in queue order. The sender reuses the same event ID after checking Lead is idle. Only `received` confirms receipt. [Retry rules](skills/codex-flow/references/handoffs.md#deferred-lead-results)
+- **Direct follow-ups.** A request for changes in the original implementation conversation can update both views and reserve a slot. Short turns or ambiguous wording can escape detection. Check `$codex-flow status` before resuming manually. Design and implementation still require their own approvals. [Detection and limits](skills/codex-flow/references/handoffs.md#direct-follow-ups)
+
+#### Review and verification
+
 - The implementation conversation submits the exact commit directly to the shared review queue. Each Reviewer takes one task at a time in submission order.
 - Reviewers send changes directly back to the original conversation. Revised commits rejoin the end of the queue. Approvals and blockers go to Lead for verification or a decision.
 - Ask `$codex-flow status` to inspect the team. Launching again reuses it. To adjust capacity, tell Lead “Set the implementation limit to three, add one temporary Reviewer and open the control board.” Each temporary Reviewer gets a separate conversation and finishes any current review before retiring.
@@ -41,7 +53,7 @@ Lead puts the task on the stack, then opens a dedicated implementation conversat
 
 Keep live board links private. The [managed control board](skills/codex-flow/references/handoffs.md#desktop-archive) connects to Codex App at launch and can archive while Lead is idle. If the host job ends, ask Lead to reopen the board.
 
-The [handoff guide](skills/codex-flow/references/handoffs.md) covers setup, [board navigation](skills/codex-flow/references/handoffs.md#local-browser-board) and recovery. Delivery requires an active, authorized conversation, a trusted thread ID and Codex App tools. Other clients can use manual handoffs. The skill never merges automatically. Independent Codex review cannot satisfy a cross-family review requirement.
+The [handoff guide](skills/codex-flow/references/handoffs.md) covers setup, [board navigation](skills/codex-flow/references/handoffs.md#local-browser-board) and recovery. Review and revision messages require an active, authorized conversation, a trusted thread ID and Codex App tools. Other clients can use manual handoffs. The skill never merges automatically. Independent Codex review cannot satisfy a cross-family review requirement.
 
 ### [macos-proxy-leak-audit](skills/macos-proxy-leak-audit/SKILL.md)
 

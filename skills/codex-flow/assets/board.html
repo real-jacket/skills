@@ -432,6 +432,8 @@ const stages=['派发','开发','审查','验证','确认']
 const kinds={
  created:['待建对话','blue','ready','Lead 创建任务'],
  assign:['开发中','blue','assign','派发任务'],
+ pause:['待跟进','gold','blocked','本轮对话已结束'],
+ resume:['开发中','blue','assign','原对话继续实施'],
  ready:['待送审','blue','ready','交付候选'],
  review:['审查中','active','review','发起审查'],
  changes:['待返修','red','revise','审查退回'],
@@ -473,9 +475,10 @@ function state(task){
  for(const item of task.events){
   if(item.delivery!=='received')continue
   if(item.kind==='review')round++
-  position=directRepair(item)?1:({assign:1,revise:1,review:2,approved:3,verified:4})[item.kind]??position
+  position=directRepair(item)?1:({assign:1,resume:1,revise:1,review:2,approved:3,verified:4})[item.kind]??position
  }
  const [label,tone,symbol,action]=kinds[k]
+ const design=k==='resume'&&e.phase==='design'
  const repair=directRepair(e)&&e.delivery==='received'
  const transit=e.delivery!=='received', sender=actor(task,e.source),recipient=actor(task,e.destination)
  const role=task.reviewPosition?'Reviewer':transit&&e.delivery!=='sent'?sender:recipient||(['created','verified'].includes(k)?'Lead':'—')
@@ -483,24 +486,28 @@ function state(task){
  const queue=task.reviewPosition
  const threadState=task.deleted?'实施对话已删除':task.archived?'实施对话已归档':''
  const next=threadState?threadState+'，任务记录已保留。':e.waiting?'已回到原实施对话，等待空闲实施名额。':task.cleaned?'独立工作树已移除，分支已保留。':task.merged&&k==='verified'?'本地合并完成，可结束任务。':repair?coder+' 已收到 Reviewer 的修改意见，修复并验证后直接提交复审。':queue?'审查队列第 '+queue+' 位。Reviewer 按提交顺序逐项接收。':transit?({
-  pending:sender+' 尚未向 '+recipient+' 发送通知。',
+  pending:e.retrying?'已请求原发送对话补发，等待投递回执。':task.autoRetry&&['approved','blocked'].includes(k)&&e.destination==='lead'?'Lead 空闲后，看板将通知原发送对话补发。':sender+' 尚未向 '+recipient+' 发送通知。',
   inflight:sender+' 需核对发往 '+recipient+' 的通知，请勿重复发送。',
   sent:'通知已发送，等待 '+recipient+' 接收。'
  })[e.delivery]:({
-  created:'Lead 为任务新建独立实施对话。',assign:coder+' 完成开发和测试后，直接提交 Reviewer 审查。',ready:'Lead 核对改动范围和测试结果，再交给 Reviewer。',
+  pause:'查看原实施对话的结果，继续修改时将自动同步。',
+  resume:design?'按补充意见修改方案，完成后再次提交审定。':'按用户在原对话中的补充要求继续实施。',
+  created:task.schedule?'名额可用时，看板会创建独立实施对话和工作树并派发任务。':'Lead 为任务新建独立实施对话。',assign:coder+' 完成开发和测试后，直接提交 Reviewer 审查。',ready:'Lead 核对改动范围和测试结果，再交给 Reviewer。',
   review:'Reviewer 已收到第 '+round+' 轮审查请求。需修改时直接通知 '+coder+'，通过后通知 Lead。',changes:'Lead 汇总审查意见，交回原开发对话。',
   revise:coder+' 按意见修改并直接提交复审。',blocked:'Lead 处理'+(e.source==='reviewer'?'审查':'开发')+'中的阻塞，必要时向你确认。',
   approved:'Lead 验证本次审查通过的版本。',verified:task.localMerge?'核对候选和目标分支后确认合并，或仅结束任务。':'请在 Lead 确认后续操作。'
  })[k]
  const message=threadState|| (e.waiting?'等待实施名额':task.cleaned?'已清理工作树':task.merged?'已在本地合并':repair?'已接收，待修复并复审':queue?(round?'等待复审 · 第 '+(round+1)+' 轮':'等待 Reviewer 接收'):transit?deliveries[e.delivery]:({
-  created:'等待创建实施对话',assign:'已接收，待送审',ready:'已接收，待核对候选',review:'已接收，待回复 · 第 '+round+' 轮',
+  pause:'本轮已结束 · 尚未交接',
+  resume:(e.observed?'自动同步 · ':'')+(design?'正在修改建议稿':'原对话继续实施'),
+  created:({queued:'已排队 · 自动派发',creating:'正在创建对话和工作树',ready:'对话已建 · 等待派发'})[task.schedule]||'等待创建实施对话',assign:'已接收，待送审',ready:'已接收，待核对候选',review:'已接收，待回复 · 第 '+round+' 轮',
   changes:'已接收，待安排返修',revise:'已接收，待重新送审',blocked:'已接收，待处理阻塞',
   approved:'已接收，待验证',verified:'等待用户确认',closed:'已停止跟进'
  })[k])
  const group=k==='closed'?4:queue?2:transit||['blocked','changes','revise'].includes(k)?1:k==='verified'?3:2
  return {k,position,role,next,message,group,round,communicating:communicating(e),at:Math.max(task.deleted||0,task.archived||0,task.cleaned||0,task.merged||0,e.updated??e.at),transit,
-  label:e.waiting?'等待返修':task.merged&&k==='verified'?'已合并':repair?'返修中':queue?'排队第 '+queue+' 位':transit?action:label,tone:queue?'blue':transit?'gold':tone,symbol:transit?'ready':symbol,
-  rank:k==='review'?(queue?-2:-3):transit?-1:['blocked','changes','revise','ready','review','created','assign','approved','verified','closed'].indexOf(k)}
+  label:k==='pause'&&e.phase==='design'?'待确认方案':design?'方案修改中':e.waiting?'等待返修':task.merged&&k==='verified'?'已合并':repair?'返修中':queue?'排队第 '+queue+' 位':transit?action:label,tone:queue?'blue':transit?'gold':tone,symbol:transit?'ready':symbol,
+  rank:k==='review'?(queue?-2:-3):transit?-1:['blocked','changes','revise','ready','review','created','assign','resume','pause','approved','verified','closed'].indexOf(k)}
 }
 // Playback is local to the example. It never posts events to the team.
 const scenes=[
@@ -580,6 +587,7 @@ function simulate(tasks){
  const running=tasks.filter(t=>t.events.at(-1).kind==='assign'||(t.events.at(-1).kind==='changes'&&t.events.at(-1).delivery==='received')).map(t=>t.id)
  return {pool:d.pool,limits:{running,limit:d.limit,reviewers:d.pool.filter(s=>s.state==='active').length,repairs:[]}}
 }
+function boardData(snapshot){return {...snapshot,tasks:snapshot.tasks.map(t=>({...t,autoRetry:snapshot.scheduler==='online'}))}}
 function demoAction(action,t,value){
  const d=capacityDemo
  if(action==='limit'){
@@ -621,9 +629,15 @@ function controls(){
   button.onclick=()=>requestAction(action,null,value)
  }
  const hints=[]
+ const deferred=data.tasks.filter(t=>{const last=t.events.at(-1),e=last?.observed?t.events.at(-2):last;return e?.destination==='lead'&&e.delivery==='pending'&&['approved','blocked'].includes(e.kind)})
+ if(data.scheduler&&deferred.length)hints.push('待补发给 Lead '+deferred.length+' 条')
  if(running>limits.limit)hints.push('暂停新派发，等待实施名额释放')
  if(limits.repairs.length)hints.push(limits.repairs.join('、')+' 等待返修名额')
- if(limits.dispatch?.length)hints.push('待 Lead 派发 '+limits.dispatch.join('、'))
+ if(data.activitySync!=null)hints.push(data.activitySync?'实施状态自动同步':'实施对话同步异常 · 正在重试')
+ if(data.scheduler)hints.push(({online:'自动调度已开启',offline:'自动调度暂停 · 客户端离线',check:'自动调度异常 · 请核对项目与任务',probe:'暂时无法确认 Lead 状态',delivery:'投递回执待核对'})[data.scheduler])
+ const manual=(limits.dispatch||[]).filter(id=>!data.tasks.find(t=>t.id===id)?.schedule)
+ if(manual.length)hints.push('待 Lead 派发 '+manual.join('、'))
+ if(!data.scheduler&&data.control&&data.tasks.some(t=>limits.pending?.includes(t.id)&&t.schedule))hints.push('自动派发需打开托管调度看板')
  if(pool.some(s=>s.state==='uncertain'))hints.push('临时对话创建待 Lead 核对')
  if(pool.some(s=>s.state==='draining'))hints.push('临时 Reviewer 停止接单，本轮结束后归档')
  $('capacityNote').textContent=hints.join(' · ')
@@ -778,7 +792,7 @@ function ago(at){
 }
 function route(t,e){
  const n=el('span','route')
- if(!e.source){n.textContent=e.kind==='created'?'Lead 已创建任务':e.kind==='verified'?'Lead 已验证':'跟进结束';return n}
+ if(!e.source){n.textContent=e.kind==='resume'?developerName(t)+' 继续处理':e.kind==='created'?'Lead 已创建任务':e.kind==='verified'?'Lead 已验证':'跟进结束';return n}
  n.append(el('span','',actor(t,e.source,e)),icon('direction'),el('span','sr','发给'),el('span','',actor(t,e.destination,e)))
  return n
 }
@@ -787,7 +801,7 @@ function entry(t,e,latest){
  const at=e.updated??e.at,time=el('time','mono',timestamp(at))
  time.dateTime=new Date(at*1000).toISOString()
  time.title=new Date(at*1000).toLocaleString('zh-CN')
- head.append(time,el('b','',kinds[e.kind][3]))
+ head.append(time,el('b','',kinds[e.kind][3]+(e.observed?' · 自动同步':'')))
  if(e.source)head.append(route(t,e),el('span','',deliveries[e.delivery]))
  if(e.candidate)head.append(el('code','',e.candidate.head.slice(0,7)))
  n.append(head)
@@ -902,7 +916,7 @@ function draw(update=false){
   const count=active.filter(([,s])=>s.role===name).length
   const summary=key==='coder'?developers.size+' 个独立对话':!data.roles[key]?'待绑定':
    key==='reviewer'?review.status+' · 排队 '+review.waiting.length:count?count+' 项待跟进':'已绑定'
-  desc.append(el('b','',key==='lead'?'Lead · 创建与派发':name),el('span','',summary))
+  desc.append(el('b','',key==='lead'?(data.scheduler?'Lead · 创建任务':'Lead · 创建与派发'):name),el('span','',summary))
   role.append(symbol,desc);$('team').append(role)
  }
  const names=['全部','需关注','进行中','待确认','已结束']
@@ -980,7 +994,7 @@ $('list').addEventListener('keydown',e=>{
 })
 // Enter the FIFO on submission. Reviewer results move to the recipient inbox on send.
 const stations=[
- ['Lead 主对话','建任务 · 开新对话','lead','active','在 Lead 对话中提出需求'],
+ ['Lead 主对话','创建任务 · 入栈','lead','active','在 Lead 对话中提出需求'],
  ['实施','独立对话','deputy','blue','等待任务出栈'],
  ['Reviewer','独立审查','review','active','等待送审'],
  ['Lead · 验收','验证与处理阻塞','reviewer','green','等待审查通过'],
@@ -990,7 +1004,7 @@ const stations=[
 ]
 const canvasView={x:0,y:0,z:1,fit:true,width:0,height:0}
 let mapMode=true,selected=null,lastMap=new Map(),compact=false
-const destinations={assign:1,revise:1,ready:3,changes:3,blocked:3,review:2,approved:3,verified:4,closed:5}
+const destinations={assign:1,resume:1,pause:1,revise:1,ready:3,changes:3,blocked:3,review:2,approved:3,verified:4,closed:5}
 function journey(t){
  const path=[0]
  for(const e of t.events){
@@ -1619,7 +1633,7 @@ async function refresh(){
   const payload=response?await response.json():{demo:true}
   const serialized=JSON.stringify(payload)
   if(serialized!==lastJSON){
-   data=payload.demo?example():payload;draw(!!lastJSON);lastJSON=serialized
+   data=boardData(payload.demo?example():payload);draw(!!lastJSON);lastJSON=serialized
   }else{
    const times=new Map(data.tasks.map(t=>[t.id,state(t).at]))
    document.querySelectorAll('.row').forEach(r=>{r.querySelector('.time').textContent=ago(times.get(r.dataset.row))})

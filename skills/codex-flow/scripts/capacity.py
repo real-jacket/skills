@@ -17,7 +17,8 @@ def implementation(task):
     if task["closed"] or not task["events"]:
         return False
     e = task["events"][-1]
-    return not e.get("waiting") and (e["kind"] == "assign" or
+    e = e.get("activity", e)
+    return not e.get("stopped") and not e.get("waiting") and (e["kind"] in ("assign", "resume") or
             (e["kind"] in ("changes", "revise") and e["recipient"] == task["coder"]
              and e["delivery"] == "received"))
 

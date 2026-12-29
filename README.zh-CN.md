@@ -27,6 +27,18 @@
 
 Lead 先把任务放入任务栈，有空位时再为它新建独立实施对话。默认可同时实施 2 个任务，常驻 1 位 Reviewer。副手只在明确指定时参与。
 
+#### 启用自动调度
+
+> 打开托管控制看板。有空位时，自动派发已确认的搜索测试任务，目标分支为 main。允许创建独立工作树和实施对话并发送交接通知。其他任务仍由我手动安排。
+
+Lead 登记范围后即可返回。自动调度需要明确授权和可用的桌面连接。只读看板和普通控制看板都不会自动派发。请保持看板服务运行，连续 30 分钟没有请求时服务会退出。[配置和恢复](skills/codex-flow/references/handoffs.md#automatic-dispatch)
+
+- **实施名额**可设为 1–64 个，默认 2 个。等待返修的任务优先。只登记标题的任务保留手动派发方式，排在前面时会占用可派发位置。调低上限不会中断在办任务。
+- **结果补发**会按顺序处理 Lead 忙时积压的审批和阻塞通知。看板唤醒原发送方，由其确认 Lead 空闲后用原事件 ID 投递。只有 `received` 表示对方已接收。[补发规则](skills/codex-flow/references/handoffs.md#deferred-lead-results)
+- **实施状态同步**会识别原实施对话中的修改请求，更新画布、列表和名额。过短的对话轮次或含义模糊的措辞可能漏判。手动恢复前先查 `$codex-flow status`。方案审定与实施授权仍需分别确认。[识别范围和限制](skills/codex-flow/references/handoffs.md#direct-follow-ups)
+
+#### 审查与验证
+
 - 实施对话将具体提交直接送入共享审查队列。每位 Reviewer 按送审顺序取任务，一次审查一个。
 - Reviewer 把返修意见直接发回原实施对话，修复后重新排到队尾。审查通过或遇到阻塞时，交给 Lead 验证或决策。
 - 输入 `$codex-flow status` 可查看现状，再次启动会复用团队。也可以直接告诉 Lead “把实施上限调到 3，增加一位临时 Reviewer，打开控制看板。”每位临时 Reviewer 都有独立对话，调减时会先完成手上的审查再退出。
@@ -41,7 +53,7 @@ Lead 先把任务放入任务栈，有空位时再为它新建独立实施对话
 
 请勿分享实时看板链接。[托管控制看板](skills/codex-flow/references/handoffs.md#desktop-archive)启动时连接 Codex 客户端，Lead 空闲时也能归档。若宿主任务已结束，可让 Lead 重新打开看板。
 
-[交接指南](skills/codex-flow/references/handoffs.md)涵盖建队、[看板操作](skills/codex-flow/references/handoffs.md#local-browser-board)和异常恢复。自动投递需要活跃且获授权的对话、可信的当前对话 ID 和 Codex App 对话工具，其他客户端可以手动交接。技能不会自动合并。独立的 Codex 审查不能替代跨模型审查要求。
+[交接指南](skills/codex-flow/references/handoffs.md)涵盖建队、[看板操作](skills/codex-flow/references/handoffs.md#local-browser-board)和异常恢复。送审、返修等通知需要活跃且获授权的对话、可信的当前对话 ID 和 Codex App 对话工具，其他客户端可以手动交接。技能不会自动合并。独立的 Codex 审查不能替代跨模型审查要求。
 
 ### [macos-proxy-leak-audit](skills/macos-proxy-leak-audit/SKILL.md)
 

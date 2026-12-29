@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local handoffs for Codex App threads. Git writes require an explicit Lead action."""
+"""Local handoffs for Codex App threads. Private dispatch briefs authorize isolated task worktrees."""
 
 import argparse
 from contextlib import contextmanager
@@ -27,6 +27,7 @@ from capacity import (available_reviewers, capacity, next_review,
 NEXT = {
     "assign": ("review", "blocked"),
     "revise": ("review", "blocked"),
+    "resume": ("review", "blocked"),
     "ready": ("review", "revise"),
     "review": ("approved", "changes", "blocked"),
     "changes": ("review", "blocked"),
@@ -217,7 +218,10 @@ def handle(data, root, actor, args):
             if actor in (task["coder"], data["lead"], *reviewers(data)):
                 if not task["events"]:
                     if actor == data["lead"]:
-                        tasks[name] = {**task, "event": None, "verified": False}
+                        tasks[name] = {**{k: v for k, v in task.items() if k != "auto"},
+                                       "event": None, "verified": False}
+                        if task.get("auto"):
+                            tasks[name]["schedule"] = task["auto"]["state"]
                     continue
                 last = task["events"][-1]
                 tasks[name] = {**{k: v for k, v in task.items() if k != "events"},
@@ -243,7 +247,7 @@ def handle(data, root, actor, args):
     require(data, "当前项目尚未绑定")
     lead, reviewer = data["lead"], data["reviewer"]
     tasks = data["tasks"]
-    if cmd in ("prepare", "assign", "history", "close", "unbind"):
+    if cmd in ("prepare", "queue", "assign", "history", "close", "unbind"):
         require(actor == lead, "仅当前 Lead 可执行此操作")
         if cmd == "unbind":
             require(all(t["closed"] for t in tasks.values()), "仍有未关闭的任务")
@@ -261,13 +265,25 @@ def handle(data, root, actor, args):
             tasks[name]["closed"] = int(time.time())
             return {"closed": name, "nextReview": next_review(data, actor)}
         existing = tasks.get(name)
+        if cmd == "queue":
+            require(existing and not existing["closed"] and not existing["events"]
+                    and not existing.get("auto"), "仅可启用尚未安排的待实施任务")
+            base_commit(args.target)
+            existing["auto"] = dict(target=args.target, brief=note(args.note), state="queued")
+            return {"task": name, "scheduled": True}
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", name)
                 and (not existing or (cmd == "assign" and not existing["closed"] and not existing["events"])),
                 "任务号无效或已存在，请先核对原任务和对话")
         if cmd == "prepare":
             tasks[name] = dict(title=note(args.title or name)[:120], created=int(time.time()),
                                coder=None, tree=None, ref="", target="", candidate=None, closed=False, events=[])
+            if getattr(args, "target", None) or getattr(args, "note", None) is not None:
+                require(getattr(args, "target", None) and getattr(args, "note", None), "自动派发须同时指定 --target 和 --note")
+                base_commit(args.target)
+                tasks[name]["auto"] = dict(target=args.target, brief=note(args.note), state="queued")
             return {"task": name, "title": tasks[name]["title"], "awaitingCoder": True}
+        require(not existing or not existing.get("auto") or getattr(args, "scheduled", False),
+                "此任务由看板自动派发，请勿重复指派")
         require(reviewer, "请先绑定独立 Reviewer")
         slots = capacity(data)
         require(len(slots["running"])+len(slots["repairs"]) < slots["limit"], "实施已满，请保留任务在栈中")
@@ -313,6 +329,39 @@ def handle(data, root, actor, args):
         return {"delivery": "received"}
     require(event["id"] == args.event, "过期事件，拒绝重放")
     state = event["delivery"]
+    if cmd == "resume":
+        # Record work requested directly in the dedicated implementation thread.
+        # No outbound prompt or synthetic Lead-to-coder delivery is involved.
+        coder = task["coder"]
+        blocked = (event["kind"] == "blocked" and event["sender"] == coder and event["recipient"] == lead)
+        stopped = event["kind"] == "resume" and event.get("stopped")
+        changed = event["kind"] == "approved" and actor == lead and getattr(args, "observed", False)
+        observing = actor == lead and blocked and getattr(args, "observed", False)
+        require(actor in (lead, coder) and operations.dedicated(data, task)
+                and (state == "received" or observing) and not task.get("merged")
+                and (blocked or stopped or changed) and not event.get("activity"),
+                "需要已送达的阻塞或已暂停的原实施任务")
+        slots = capacity(data)
+        require(len(slots["running"]) + len(slots["repairs"]) < slots["limit"],
+                "没有空闲实施名额，保留原阻塞记录")
+        tree = Path(task["tree"])
+        require(tree.resolve(strict=True) == tree and str(tree) in worktrees()[1:]
+                and project(tree) == root and git(tree, "symbolic-ref", "HEAD") == task["ref"]
+                and task.get("treeIdentity") == [tree.stat().st_dev, tree.stat().st_ino],
+                "原实施工作树或分支已变化")
+        if changed:
+            require(git(tree, "rev-parse", "HEAD") != task["candidate"]["head"]
+                    or git(tree, "status", "--porcelain", "-uall"), "已审版本未变化")
+        resumed = dict(id=uuid4().hex, kind="resume", sender=actor, recipient=coder,
+                       delivery="received", at=int(time.time()), candidate=None,
+                       note=note(args.note), phase=args.phase)
+        if state != "received":
+            # Preserve the outstanding result and its claim until Lead receives it.
+            event["activity"] = resumed
+        else:
+            task["candidate"] = None
+            task["events"].append(resumed)
+        return {"task": name, "event": resumed, "limits": capacity(data)}
     if cmd == "check":
         require(actor in (lead, *reviewers(data), task["coder"]), "当前对话未参与该任务")
         return verify(root, task)
@@ -370,7 +419,8 @@ def handle(data, root, actor, args):
             result["nextReview"] = next_review(data, actor)
         return result
 
-    if cmd != "take-review":
+    restart = (cmd == "post" and actor == lead and event["kind"] == "resume" and event.get("stopped"))
+    if cmd != "take-review" and not restart:
         require(actor == event["recipient"], "当前对话不是指定收件人")
     if cmd in ("receive", "show", "take-review"):
         if cmd == "take-review":
@@ -410,12 +460,15 @@ def handle(data, root, actor, args):
         return result
     require(cmd == "post" and state == "received", "请先接收事件")
     require(not event.get("waiting"), "请先领取返修实施名额")
+    require(not event.get("activity"), "原实施对话已在处理补充意见，请等待看板同步")
     require(not task.get("merged"), "已合并的任务不能再次返修")
     # Old clients still post ready. Normalize it before creating any new event.
     kind = "review" if args.kind == "ready" and actor == task["coder"] else args.kind
     legacy_return = event["kind"] == "changes" and actor == lead
-    allowed = ("revise",) if legacy_return else NEXT[event["kind"]]
+    allowed = ("revise",) if legacy_return or restart else NEXT[event["kind"]]
     require(kind in allowed, "不允许的交接顺序")
+    if not restart and event["kind"] == "resume" and event["phase"] == "design":
+        require(kind == "blocked", "方案修改完成后须先提交用户审定")
     if kind == "review" and actor == task["coder"]:
         pinned = candidate(root, task)
         if event["kind"] == "changes":
@@ -458,6 +511,12 @@ def main():
     prepare = commands.add_parser("prepare")
     prepare.add_argument("task")
     prepare.add_argument("--title")
+    prepare.add_argument("--target")
+    prepare.add_argument("--note")
+    queue = commands.add_parser("queue", help="授权看板自动派发已登记的任务")
+    queue.add_argument("task")
+    queue.add_argument("--target", required=True)
+    queue.add_argument("--note", required=True)
     assign = commands.add_parser("assign")
     assign.add_argument("task")
     assignee = assign.add_mutually_exclusive_group(required=True)
@@ -466,6 +525,10 @@ def main():
     assign.add_argument("--title")
     for flag in ("tree", "target", "note"):
         assign.add_argument("--" + flag, required=True)
+    resume = commands.add_parser("resume", help="登记用户在原实施对话中直接要求的续办")
+    resume.add_argument("event")
+    resume.add_argument("--note", required=True)
+    resume.add_argument("--phase", choices=("implementation", "design"), required=True)
     for name in ("begin", "claim", "sent", "unsent", "withdraw", "receive", "take-review", "check", "show", "post", "verified"):
         action = commands.add_parser(name)
         action.add_argument("event")

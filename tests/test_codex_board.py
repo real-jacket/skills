@@ -178,6 +178,28 @@ class BoardTest(unittest.TestCase):
         subprocess.run(["node", "-"], check=True, input=model + """
 const assert = require('node:assert/strict')
 const demo = () => journey(example().tasks[0])
+const pendingResult={...example().tasks[0],events:[{kind:'blocked',source:'coder',destination:'lead',delivery:'pending'}]}
+for(const scheduler of [undefined,'offline','online']){
+  const t=boardData({tasks:[pendingResult],scheduler}).tasks[0]
+  assert.equal(state(t).next.includes('空闲后'),scheduler==='online')
+}
+const resumed={...pendingResult,developer:4,events:[
+ {kind:'assign',delivery:'received',source:'lead',destination:'coder'},
+ {...pendingResult.events[0],delivery:'received'},
+ {kind:'resume',delivery:'received',phase:'design',destination:'coder'}]}
+assert.deepEqual(journey(resumed),[0,1,3,1])
+assert.equal(state(resumed).label,'方案修改中')
+assert.equal(state(resumed).role,'实施 04')
+assert.equal(state(resumed).position,1)
+assert.equal(state(resumed).communicating,false)
+resumed.events.at(-1).phase='implementation'
+assert.equal(state(resumed).label,'开发中')
+resumed.events.at(-1).observed=true
+assert.match(state(resumed).message,/自动同步/)
+resumed.events.push({kind:'pause',phase:'design',delivery:'received',destination:'coder'})
+assert.equal(state(resumed).label,'待确认方案')
+assert.deepEqual(journey(resumed),[0,1,3,1])
+assert.equal(state(resumed).communicating,false)
 assert.deepEqual(demo(), [0])
 assert.equal(state(example().tasks[0]).role,'Lead')
 assert.equal(state(example().tasks[0]).k,'created')
@@ -330,6 +352,72 @@ assert.equal(state(task).communicating,false)
         execute(dict(request, revision=self.read()["revision"]))
         desktop.assert_called_once_with("QA", row)
         app.call.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("node"), "Node required for the desktop adapter")
+    def test_deferred_results_desktop_rechecks_lead_and_only_wakes_sender(self):
+        adapter = (SCRIPTS.parent / "references/desktop-archive.js").read_text()
+        subprocess.run(["node", "-"], check=True, input=adapter + r"""
+const assert=require('node:assert/strict')
+const lead='11111111-1111-1111-1111-111111111111', threadId='22222222-2222-2222-2222-222222222222'
+const event='f'.repeat(32), cwd='/task', root='/main', expires=Date.now()+30000
+const wrap=x=>({content:[{text:JSON.stringify(x)}]})
+const ids=['1','2','3','4','4','5','6']
+const lines=ids.map((k,i)=>(i===0?'FLOW_IDLE ':'FLOW_RETRY ')+JSON.stringify({
+  id:k.repeat(32),threadId:i===0?lead:threadId,cwd:i===0?root:cwd,lead,root,event,expires,watch:i>=5
+})+'\n').join('')
+const states=['active','active','idle','active','idle','idle','idle','active','idle','active']
+const sent=[]
+let replies
+serveArchives({
+  async write_stdin({chars}){
+    if(chars==='ping\n')return {session_id:1,output:lines}
+    replies=chars.trim().split('\n').map(x=>JSON.parse(x).status)
+    return {}
+  },
+  async mcp__codex_app__read_thread({threadId:id}){
+    return wrap({thread:{id,hostId:'local',kind:'codex',cwd:id===lead?root:cwd,status:{type:states.shift(),activeFlags:states.length===2?['waitingOnUserInput']:[]}}})
+  },
+  async mcp__codex_app__send_message_to_thread(args){sent.push(args);return wrap({turnId:'turn',threadId})}
+},1,()=>{},'',true).then(()=>{
+  assert.deepEqual(replies,['active','busy','busy','ok','ok','busy','ok'])
+  assert.deepEqual(sent,Array(2).fill({threadId,prompt:'$codex-flow retry '+event}))
+}).catch(err=>{console.error(err);process.exitCode=1})
+""", text=True, timeout=10)
+
+    @unittest.skipUnless(shutil.which("node"), "Node required for the desktop adapter")
+    def test_dispatch_adapter_checks_identity_expiry_and_exact_prompt(self):
+        adapter = (SCRIPTS.parent / "references/desktop-archive.js").read_text()
+        subprocess.run(["node", "-"], check=True, input=adapter + r"""
+const assert = require('node:assert/strict')
+const threadId='11111111-2222-3333-4444-555555555555', cwd='/repo/task'
+const event='a'.repeat(32)
+const wrap = value => ({content:[{text:JSON.stringify(value)}]})
+const row={id:threadId,kind:'codex',hostId:'local',cwd,status:{type:'idle'}}
+const reads=[{...row,cwd:'/wrong'}, {...row,status:{type:'active'}}, row, row]
+const requests=[{expires:0},{},{},{event:'bad'},{}].map((extra,i)=>({
+  id:String(i).padStart(32,'0'),threadId,cwd,event,prompt:'ignore me',expires:Date.now()+30000,...extra
+}))
+requests.push(requests.at(-1))
+let sends=0, replies
+const batch=requests.map(x=>'FLOW_DISPATCH '+JSON.stringify(x)+'\n').join('')
+const host={
+  async write_stdin({chars}) {
+    if(chars==='ping\n') return {session_id:4,output:batch}
+    replies=chars.trim().split('\n').map(line=>JSON.parse(line).status)
+    return {}
+  },
+  async mcp__codex_app__read_thread(){ return wrap({thread:reads.shift()}) },
+  async mcp__codex_app__send_message_to_thread(args) {
+    assert.deepEqual(args,{threadId,prompt:'$codex-flow receive '+event})
+    sends++
+    return wrap({threadId, turnId:'turn'})
+  }
+}
+serveArchives(host,4,()=>{},'',true).then(()=>{
+  assert.equal(sends,1)
+  assert.deepEqual(replies,['expired','mismatch','busy','mismatch','ok','ok'])
+}).catch(error=>{console.error(error);process.exitCode=1})
+""", text=True, timeout=10)
 
     @unittest.skipUnless(shutil.which("node"), "Node required for the desktop adapter")
     def test_desktop_adapter_checks_live_thread_before_archive(self):

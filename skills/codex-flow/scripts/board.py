@@ -2,6 +2,7 @@
 """Serve a single local Codex Flow board. Read-only by default, with optional Lead controls."""
 
 import argparse
+from contextlib import nullcontext
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
@@ -16,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import flow
 import operations
+import scheduler
 
 
 def snapshot(root, actor, project_name, team):
@@ -46,14 +48,30 @@ def snapshot(root, actor, project_name, team):
                 event.update(source=names.get(item["sender"], "coder"),
                              destination=names.get(item["recipient"], "coder"),
                              updated=item.get("updated", item["at"]))
-                if "reviewer" in (event["source"], event["destination"]) and not (
+                if item["kind"] == "resume":
+                    event.pop("source")
+                    event["phase"] = item["phase"]
+                    if item.get("observedTurn"):
+                        event["observed"] = True
+                elif "reviewer" in (event["source"], event["destination"]) and not (
                         item["kind"] == "review" and item["delivery"] == "pending"):
                     event["reviewer"] = numbers[flow.review_owner(item)]
+                if item["delivery"] == "pending" and item.get("wakeAfter", 0) > time.time():
+                    event["retrying"] = True
                 if item.get("waiting"):
                     event["waiting"] = True
                 if item["kind"] != "assign":
                     event["note"] = excerpt(item["note"])
                 events.append(event)
+                if item.get("activity"):
+                    active = item["activity"]
+                    events.append(dict(at=active["at"], kind="resume", delivery="received",
+                                       observed=True, destination="coder", candidate=None,
+                                       phase=active["phase"], note=active["note"]))
+                if item.get("stopped"):
+                    events.append(dict(at=item["stopped"], kind="pause", delivery="received",
+                                       phase=item["phase"], candidate=None, destination="coder",
+                                       note="本轮对话已结束，尚未提交新的交接结果。"))
                 if item.get("verification"):
                     proof = item["verification"]
                     events.append(dict(at=proof["at"], kind="verified", delivery="received",
@@ -62,7 +80,8 @@ def snapshot(root, actor, project_name, team):
                 events.append(dict(at=task["closed"], kind="closed", delivery="received",
                                    candidate=task["candidate"]))
             proof = task["events"][-1].get("verification", {}) if task["events"] else {}
-            tasks.append(dict(id=name, localMerge=bool(proof.get("localMerge")),
+            tasks.append(dict(id=name, schedule=task.get("auto", {}).get("state")
+                              or ("assigned" if task.get("scheduled") else None), localMerge=bool(proof.get("localMerge")),
                               merged=task.get("merged"), cleaned=task.get("cleaned"), title=task["title"], target=task["target"],
                               dedicated=bool(task["closed"] and operations.dedicated(data, task)),
                               archived=task.get("archived"), deleted=task.get("deleted"),
@@ -90,6 +109,7 @@ class DesktopArchive:
 
     def __init__(self, source, sink):
         self.sink = sink
+        self.channel = threading.Lock()
         self.seen = None
         self.pending = self.reply = None
         self.condition = threading.Condition()
@@ -119,13 +139,29 @@ class DesktopArchive:
             return self.condition.wait_for(self.connected, timeout=6)
 
     def __call__(self, name, row):
-        with self.condition:
+        return self._request("FLOW_ARCHIVE", task=name, threadId=row["id"], cwd=row["cwd"])
+
+    def dispatch(self, key, tree, event):
+        return self._request("FLOW_DISPATCH", threadId=key, cwd=tree, event=event)
+
+    def availability(self, key, cwd):
+        return self._request("FLOW_IDLE", threadId=key, cwd=cwd)
+
+    def retry(self, key, cwd, lead, root, event, *, watch=False):
+        return self._request("FLOW_RETRY", threadId=key, cwd=cwd, lead=lead, root=root,
+                             event=event, watch=watch)
+
+    def _request(self, kind, **fields):
+        # Condition.wait releases the condition lock. Serialize archive and assignment requests.
+        with self.channel, self.condition:
+            if not self.connected():
+                return "offline"
             self.pending = secrets.token_hex(16)
             self.reply = None
             try:
-                request = dict(id=self.pending, task=name, threadId=row["id"], cwd=row["cwd"],
+                request = dict(id=self.pending, **fields,
                                expires=int(time.time() * 1000) + 10000)
-                print("FLOW_ARCHIVE " + json.dumps(request), file=self.sink, flush=True)
+                print(kind + " " + json.dumps(request), file=self.sink, flush=True)
                 self.condition.wait_for(lambda: self.reply is not None, timeout=12)
                 return self.reply
             finally:
@@ -230,7 +266,10 @@ def main():
     mode.add_argument("--control", action="store_true", help="打开可调整并发和确认任务的 Lead 私有看板")
     mode.add_argument("--demo", action="store_true", help="只展示内置示例，不读项目")
     parser.add_argument("--desktop", action="store_true", help="随控制看板启动 Codex 客户端归档通道")
+    parser.add_argument("--dispatch", action="store_true", help="自动派发已授权的待实施任务")
     args = parser.parse_args()
+    if args.dispatch and not args.desktop:
+        parser.error("--dispatch 需要托管桌面看板")
     if args.desktop and (not args.control or not sys.stdin.isatty()):
         parser.error("--desktop 需要 Lead 控制模式和独立终端")
     if args.demo:
@@ -242,14 +281,23 @@ def main():
         name = Path(flow.git(".", "worktree", "list", "--porcelain", "-z").split("\0")[0][9:]).name
 
         read = reader(root, actor, name)
-    desktop = None
+    desktop = dispatcher = None
     if args.desktop:
         # Use a separate descriptor so the listener cannot hold the interpreter's stdin lock at shutdown.
         desktop = DesktopArchive(os.fdopen(os.dup(sys.stdin.fileno())), sys.stdout)
+        if args.dispatch:
+            with flow.registry(root, False) as data:
+                flow.require(data and actor == data["lead"], "需要当前 Lead")
+                dispatcher = scheduler.Scheduler(root, actor, data["team"], desktop)
         snapshot_reader = read
         def read():
-            return dict(snapshot_reader(), desktopArchive=desktop.connected())
-    with server(read, controller(root, actor, desktop) if args.control else None) as app:
+            result = dict(snapshot_reader(), desktopArchive=desktop.connected())
+            if dispatcher:
+                result["activitySync"] = not dispatcher.observer.problem
+                result["scheduler"] = (dispatcher.problem or "online") if desktop.connected() else "offline"
+            return result
+    job = dispatcher.active() if dispatcher else nullcontext()
+    with server(read, controller(root, actor, desktop) if args.control else None) as app, job:
         print(f"http://{app.address}{app.prefix}", flush=True)
         while time.monotonic() - app.last_visit < 1800:
             app.handle_request()
