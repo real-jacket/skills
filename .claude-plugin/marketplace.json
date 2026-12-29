@@ -13,6 +13,15 @@
   },
   "plugins": [
     {
+      "name": "codex-flow",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/codex-flow"],
+      "description": "Launch a Codex team in the current conversation with one implementation thread per task, adjustable implementation and review capacity, an optional deputy and a local board with opt-in controls. Addressed delivery requires Codex App conversation tools.",
+      "category": "development",
+      "tags": ["codex", "agents", "worktree", "review"]
+    },
+    {
       "name": "macos-proxy-leak-audit",
       "source": "./",
       "strict": false,

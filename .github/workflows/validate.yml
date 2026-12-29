@@ -19,6 +19,9 @@ jobs:
       - name: Validate skill structure and marketplace manifest
         run: node scripts/validate-skills.mjs
 
+      - name: Exercise Codex handoffs with temporary Git worktrees
+        run: python3 -B -m unittest discover -s tests -q
+
       - name: Shellcheck bundled scripts
         run: |
           if ! command -v shellcheck >/dev/null; then

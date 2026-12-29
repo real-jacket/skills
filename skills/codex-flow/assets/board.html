@@ -1,0 +1,1640 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Codex Flow · 任务进度</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{
+ --bg:#fff;--text:#192234;--muted:#58677c;--quiet:#f5f7fa;--line:#e1e6ef;--rail:#c3cdda;
+ --active:#354fc0;--blue:#205da8;--green:#08735c;--gold:#945100;--red:#b43649;--tint:#edf1ff;
+ --curve:cubic-bezier(.22,1,.36,1);--small:12px/16px;--normal:14px/20px;
+}
+@media(prefers-color-scheme:dark){:root{
+ --bg:#181818;--text:#f0f1f4;--muted:#b0b9c7;--quiet:#1f1f1f;--line:#37393e;--rail:#58616f;
+ --active:#a7baff;--blue:#8dbfff;--green:#6cdab5;--gold:#ffc175;--red:#ff98a5;--tint:#272727
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:var(--normal) Geist,"PingFang SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+/* Keep the same edges when list content adds a vertical scrollbar. */
+html{scrollbar-gutter:stable}
+main{padding:0 24px 24px}
+button,summary{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;text-align:left;touch-action:manipulation;transition:transform .3s var(--curve),background-color .3s var(--curve)}
+button:active:not(.row),summary:active{transform:scale(.98)}
+:focus-visible{outline:2px solid var(--active);outline-offset:-2px;border-radius:4px}
+.skip{position:absolute;top:4px;left:8px;padding:12px;background:var(--bg);color:var(--active);z-index:2}
+.skip:not(:focus),.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header,.brand,.tab,.status,.track,.team,.role,.heading,.modes,.route,.summary,.playback,.controls,.entryHead{display:flex;align-items:center;gap:8px}
+header{min-height:52px;color:var(--muted);font-size:14px;border-bottom:1px solid var(--line)}
+.brand{font-size:16px;letter-spacing:-.02em;font-weight:650;color:var(--text);flex:none}
+.brand svg{width:24px;height:24px;color:var(--active);stroke-width:2}
+#project{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sample{font-size:12px;color:var(--gold);background:color-mix(in srgb,currentColor 9%,transparent);padding:4px 8px;border-radius:6px;white-space:nowrap}
+#sync{margin-left:auto;white-space:nowrap;font-size:12px}
+#refresh{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:8px}
+#refresh:hover,.row:hover,.plain:hover,.modes button:hover{background:var(--quiet)}
+.heading{margin:12px 0;justify-content:space-between}
+h1{margin:0;font-size:20px;line-height:28px;letter-spacing:-.02em;font-weight:650;text-wrap:balance}
+.modes{position:relative;isolation:isolate;padding:4px;background:var(--quiet);border-radius:10px;gap:0}
+.modes::before{content:"";position:absolute;z-index:-1;inset:4px 50% 4px 4px;border-radius:6px;background:var(--bg);box-shadow:0 1px 4px #1024481c;transition:transform .26s var(--curve)}
+.modes:has(#listMode[aria-pressed=true])::before{transform:translateX(100%)}
+.still .modes::before{transition:none}
+.modes button,.plain,.primary{min-height:36px;border-radius:6px;padding:8px 12px;font-weight:550;white-space:nowrap;color:var(--muted)}
+.modes button{display:flex;align-items:center;gap:8px}
+.modes button:hover{color:var(--text)}
+.modes [aria-pressed=true],.modes [aria-pressed=true]:hover{background:transparent;color:var(--active)}
+.plain{color:var(--active)}
+.primary{color:var(--bg);background:var(--active)}
+.primary:hover{background:color-mix(in srgb,var(--active),var(--text) 14%)}
+.team{gap:0;margin-bottom:16px;padding:16px 24px;border-radius:12px;background:var(--quiet)}
+.role{gap:12px;flex:1;min-width:0;padding-left:5%}
+.role:first-child{padding:0}
+.role+.role{border-left:1px solid var(--line)}
+.role span{display:block;color:var(--muted);font-size:12px;line-height:16px;margin-top:2px}
+.role b{font-weight:600}
+.symbol{width:36px;height:36px;display:grid;place-items:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--active);flex:none}
+.symbol svg{height:20px;width:20px}
+.role:nth-child(2) .symbol{color:var(--blue)}.role:last-child .symbol{color:var(--green)}
+.playback{flex-wrap:wrap;margin-bottom:12px;justify-content:space-between;color:var(--muted)}
+.playback b{color:var(--text)}
+.controls{gap:4px}
+nav{display:flex;gap:24px;border-bottom:1px solid var(--line)}
+.tab{min-height:48px;color:var(--muted);white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab[aria-pressed=true]{color:var(--active);font-weight:600;border-color:currentColor}
+.tab small{font-size:12px;background:var(--quiet);border-radius:4px;padding:0 4px}
+.tab[aria-pressed=true] small{background:var(--tint)}
+.grid{display:grid;grid-template-columns:64px minmax(0,1fr) 108px 202px 80px 16px;align-items:center;gap:12px}
+.head,.row{padding:0 12px}
+.head{color:var(--muted);font-size:12px;height:44px}
+.row{width:100%;min-height:72px;padding-block:12px}
+.task{border-bottom:1px solid var(--line)}
+.task:has(.row[aria-expanded=true]){border-radius:12px;background:var(--quiet);border-bottom-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.row[aria-expanded=true]{border-radius:12px}
+.row:active{background:var(--tint)}
+.row[aria-expanded=true] .arrow{transform:rotate(90deg);color:var(--active)}
+.arrow{transition:transform .3s var(--curve)}
+.mono,code{font:var(--small) "Geist Mono",ui-monospace,Menlo,monospace;color:var(--muted)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;min-width:0}
+.title{font-weight:600;text-wrap:pretty}
+.row[aria-expanded=true] .title{white-space:normal;overflow-wrap:anywhere}
+.summary{margin-bottom:4px;flex-wrap:wrap}
+.summary .mono{max-width:96px}
+.sub{margin-top:4px}
+.owner,.time,.arrow,footer,.hint{color:var(--muted);font-size:12px;line-height:16px}
+.time{text-align:right}
+.status{font-size:12px;font-weight:600;gap:4px;color:var(--tone);white-space:nowrap}
+.status svg{width:16px;height:16px;stroke-width:2}
+.route{font-weight:600;gap:8px;white-space:nowrap}
+.route svg{color:var(--tone);width:20px;height:20px}
+.track{--size:20px;position:relative;isolation:isolate;gap:0;min-width:0}
+.stage{flex:1;display:grid;justify-items:center;gap:8px;color:var(--muted);font-size:12px;line-height:16px;white-space:nowrap}
+.stage i{border:2px solid var(--rail);background:var(--bg);width:var(--size);height:var(--size);border-radius:50%;display:grid;place-items:center;font-style:normal}
+.stage.done i{color:var(--bg);background:var(--green);border:none}
+.stage.current{color:var(--tone);font-weight:650}
+.stage svg{width:14px;height:14px;stroke-width:2.5}
+.rail{position:absolute;inset:calc(var(--size)/2 - 1px) 10% auto;height:2px;background:var(--rail);z-index:-1}
+.fill{display:block;height:100%;background:var(--green);transform-origin:left}
+.point{position:absolute;left:calc(var(--position)*20% + 10% - var(--size)/2);top:0;width:var(--size);height:var(--size);display:grid;place-items:center;border-radius:50%;background:var(--tone);color:var(--bg);pointer-events:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--tone) 12%,transparent)}
+.point svg{stroke-width:2.5;width:14px;height:14px}
+.point:empty::before{content:"";width:8px;height:8px;background:currentColor;border-radius:50%}
+.drawer{margin:0 12px 12px;padding:16px 24px;background:var(--bg);border-radius:8px}
+.drawer .track{margin:8px 0 24px}
+.next{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.next b{color:var(--tone);white-space:nowrap}
+.candidate{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--muted)}
+.candidate code{color:var(--text);overflow-wrap:anywhere;margin-right:8px}
+.details{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.entry{position:relative;padding:0 0 16px 24px}
+.entry::before{content:"";position:absolute;left:4px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--rail)}
+.entry.latest::before{background:var(--tone)}
+.entry:not(:last-child)::after{content:"";position:absolute;top:16px;bottom:-4px;left:7px;width:2px;background:var(--line)}
+.entryHead{flex-wrap:wrap;font-size:12px;gap:4px 12px;color:var(--muted)}
+.entryHead b{font-weight:600;color:var(--text)}
+.entryHead .route{font-weight:500;gap:4px}
+.entryHead svg{width:16px;height:16px;color:var(--muted)}
+.note{overflow-wrap:anywhere;white-space:pre-line;margin-top:4px;max-width:72ch;text-wrap:pretty}
+summary{font-size:12px;color:var(--active);padding:12px 0}
+.notice{color:var(--gold);padding-top:12px}
+.empty{text-align:center;padding:48px 12px;color:var(--muted)}
+.empty b{display:block;color:var(--text);margin-bottom:8px;font-size:16px;line-height:24px}
+.empty .track{margin:0 auto 32px;max-width:480px}
+.empty button{display:block;margin:16px auto 0}
+footer{margin:16px 0;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+@media(max-width:860px){
+ .grid{grid-template-columns:48px minmax(0,1fr) 96px 164px 60px 16px;gap:8px}
+ .drawer{padding:16px;margin-inline:8px}
+ .role{padding-left:3%}.team{padding:12px}
+}
+@media(max-width:640px){
+ header{gap:4px;font-size:12px}.brand{font-size:14px}.brand svg{width:20px}
+ #sync{font-size:12px}#sample{padding:2px 4px}
+ .modes button,.plain,.primary{min-height:44px}.modes button{gap:4px}
+ .team{padding:12px 0;margin-bottom:8px}.symbol{display:none}.role{justify-content:center;text-align:center;padding:0}.role b{font-size:14px}
+ .playback{gap:4px;font-size:12px;margin:12px 0 4px}.controls{margin-left:auto}
+ nav{justify-content:space-between;gap:4px}.tab{font-size:12px;gap:4px}.tab small{padding:0 2px}
+ .head{display:none}.row{grid-template-columns:44px minmax(0,1fr) 88px 16px;gap:4px;padding-inline:4px}
+ .list .time{display:none}.owner{grid-column:2/-1;display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}.row .arrow{grid-area:1/4}
+ .title{white-space:normal;font-size:14px;overflow-wrap:anywhere}
+ .row .route{font-size:12px}
+ .drawer{margin:0 4px 8px;padding:12px}.next{gap:8px}.entry{padding-left:16px}.entry::before{left:0}.entry:not(:last-child)::after{left:3px}
+ .route{font-size:12px;gap:4px}
+ .entryHead{gap:4px 8px}.candidate{gap:4px}
+ .list .status{white-space:normal}.list .status svg{width:14px}
+}
+@media(max-width:480px){#sync{font-size:0}.team .role b{font-size:12px}}
+@media(max-width:360px){.tab small,.modes svg{display:none}.controls{gap:0}.controls button{padding-inline:8px}}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important}button:active:not(.row),summary:active{transform:none}}
+/* Keep the canvas fitted when the toolbar wraps or a capacity notice appears. */
+main.map{display:flex;flex-direction:column;height:100dvh;padding-bottom:12px}
+.map #team,.map #tabs,.map #tasks,.map footer{display:none}
+.map .playback{margin:0 0 8px}
+.map> :not(#surface),.map #surface> :not(#canvas){flex-shrink:0}
+.map #surface{flex:1 0 auto;display:flex;flex-direction:column}
+/* Snapshot just the content. Keep the toolbar interactive and the list at its natural height. */
+:root{view-transition-name:none}
+#surface{view-transition-name:board-content;background:var(--bg)}
+::view-transition{pointer-events:none}
+::view-transition-group(board-content){animation:none}
+::view-transition-old(board-content),::view-transition-new(board-content){
+ height:auto;mix-blend-mode:normal;animation:mode-in .27s var(--curve) both
+}
+::view-transition-old(board-content){animation:mode-out .16s ease-out both}
+@keyframes mode-in{from{opacity:0;transform:translateX(var(--slide))}}
+@keyframes mode-out{to{opacity:0;transform:translateX(calc(-1 * var(--slide)))}}
+#canvas{flex:1 0 auto;display:flex;position:relative;isolation:isolate;border-radius:16px;background:var(--quiet);border:1px solid var(--line);overflow:hidden}
+#viewport{position:relative;overflow:hidden;flex:1;min-height:460px;touch-action:none;cursor:grab;user-select:none;outline-offset:-3px}
+#viewport.drag{cursor:grabbing}
+#dots,#world,.wires{position:absolute;inset:0;pointer-events:none}
+#dots{height:100%;width:100%;color:color-mix(in srgb,var(--muted) 22%,transparent);stroke:none}
+#world{touch-action:none;transform-origin:0 0;will-change:transform}
+.wires{overflow:visible;stroke-width:2.25}
+.wire{color:var(--rail)}
+.wire path{stroke:currentColor}
+.wire.back{color:color-mix(in srgb,var(--red) 63%,var(--bg))}
+.wire.back path,.wire.pending path{stroke-dasharray:6 6}
+.wire.lit,.wire.used{color:var(--edge)}
+.wire.lit path{stroke-width:3}
+.wire polygon{fill:currentColor;stroke:none}
+.wire circle{fill:var(--bg);stroke:currentColor}
+.edgeLabel{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:var(--quiet);color:var(--muted);font-weight:550;padding:2px 8px;border-radius:6px}
+.edgeLabel.lit,.edgeLabel.back{color:var(--edge)}
+.station{position:absolute;width:264px;background:var(--bg);border:1px solid color-mix(in srgb,var(--line) 80%,var(--muted));border-radius:16px;padding:12px;box-shadow:0 3px 6px #0e244509,0 8px 20px #0e244505;pointer-events:auto}
+.station.focused{border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 12%,transparent)}
+.stationHead{display:flex;gap:12px;align-items:center;height:48px;padding:0 4px}
+.stationHead .symbol{color:var(--ink);background:color-mix(in srgb,var(--ink) 9%,var(--bg));border:none;width:40px;height:40px;border-radius:12px}
+.stationHead b{display:block;font-size:16px;line-height:24px}
+.stationHead small{display:block;font-size:12px;color:var(--muted);line-height:16px}
+.count{margin-left:auto;font-size:14px;color:var(--muted);font-weight:600}
+.ticket{pointer-events:auto;position:relative;display:block;isolation:isolate;color:var(--text);background:var(--bg);border-radius:8px;border:1px solid var(--line);width:238px;padding:8px 12px;margin-top:8px;height:88px;transition:transform .3s var(--curve)}
+@media(hover:hover) and (pointer:fine){.ticket:hover{border-color:var(--tone);transform:translateY(-2px)}}
+.departing{position:absolute;width:264px;padding:12px;border:1px solid var(--line);background:var(--bg);border-radius:16px;pointer-events:none;overflow:hidden}
+.station{overflow:clip}
+.ticket[aria-pressed=true]{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 5%,var(--bg))}
+.ticket .summary{justify-content:space-between;margin-bottom:2px;gap:4px;flex-wrap:nowrap}
+.ticket .title{font-size:14px;line-height:24px;text-wrap:nowrap}
+.ticket .hint{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.ticket .hint svg{width:16px;color:var(--tone)}
+.ticket .status{font-weight:600}
+.ticket .status::before{content:"";height:6px;width:6px;background:currentColor;border-radius:50%}
+.station.stack{background:color-mix(in srgb,var(--active) 4%,var(--bg))}
+.stack .ticket:first-of-type{border-color:color-mix(in srgb,var(--active) 40%,var(--line));box-shadow:0 4px 10px #18389114}
+.station .ticket:not(:first-of-type){margin:4px auto 0;width:238px;height:52px;padding-block:4px}
+.station .ticket:not(:first-of-type) .hint{display:none}
+.stack .ticket:not(:first-of-type){width:226px}
+.idle{margin:8px 0 0;border:1px dashed var(--rail);border-radius:8px;color:var(--muted);display:grid;place-items:center;font-size:14px;height:64px;text-align:center}
+#tools,.mapInfo{display:flex;align-items:center;gap:4px;border-radius:10px;padding:4px;background:var(--bg);border:1px solid var(--line);box-shadow:0 2px 8px #0e244508}
+#tools{position:absolute;bottom:12px;right:12px}
+#tools button,#closeInfo{display:grid;place-items:center;min-height:36px;min-width:36px;border-radius:6px}
+#tools button:hover,#closeInfo:hover{background:var(--quiet)}
+#tools #scale{font-size:12px;min-width:48px}
+.mapInfo{position:absolute;left:12px;top:12px;padding-inline:12px;gap:8px;font-size:12px;color:var(--muted);min-height:40px}
+.mapInfo b{color:var(--text);font-weight:600}
+#inspect{position:absolute;z-index:4;top:12px;right:12px;max-height:calc(100% - 92px);width:min(400px,calc(100% - 24px));background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 32px #0e24451f;overflow:auto;overscroll-behavior:contain}
+#inspect .drawer{margin:0;padding:16px}
+.inspectorHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 12px 0 16px;overflow-wrap:anywhere}
+.inspectorHead b{font-size:16px}
+#inspect .entryHead{gap:4px 8px}
+#inspect .track{margin-bottom:16px}
+#inspect .candidate{gap:4px}
+#inspect .note{font-size:14px}
+.flying{z-index:3;pointer-events:none;position:absolute;margin:0;box-shadow:0 12px 28px #13224927}
+.map .playback .controls{gap:4px}
+#mapNote{font-size:12px;color:var(--muted);position:absolute;bottom:20px;left:16px}
+@media(max-width:700px){
+ .stationHead b{font-size:20px}.stationHead small,.ticket .status,.ticket .mono,.ticket .hint{font-size:16px;line-height:20px}
+ .ticket .title{font-size:18px;line-height:24px}.ticket .hint{gap:2px}
+ .ticket .summary{margin:0}.ticket .hint svg{width:14px}.station .ticket:not(:first-of-type){height:56px}
+ .edgeLabel{font-size:16px;padding:2px}.idle{font-size:18px}.count{font-size:18px}
+ main{padding-inline:8px}main.map{padding-bottom:8px}.modes button{padding-inline:8px}.modes svg,#mapNote{display:none}
+ .heading{margin:8px 0}h1{font-size:18px}.map .playback{margin:0 4px 8px}.map .controls button{padding:4px 8px}
+ #viewport{min-height:500px}#tools button,#closeInfo{min-height:44px;min-width:44px}
+ .mapInfo{min-height:36px;top:8px;left:8px}
+}
+#motion{margin-left:auto;font-size:12px;font-weight:500;color:var(--muted)}
+.row .owner .route{color:var(--text);font-weight:500;gap:4px}
+.row .owner .message{display:block;margin-top:3px}
+.row:has(.signal) .route svg{animation:forward 1.55s ease-in-out infinite}
+@keyframes forward{0%,100%{transform:translateX(-2px)}50%{transform:translateX(2px)}}
+.still .row:has(.signal) .route svg{animation-play-state:paused}
+.wire:has(.packet) path:first-child{opacity:.4;stroke-dasharray:none}
+.wire .packet,.wire.back .packet{stroke-width:4;stroke-dasharray:12 72;animation:send 1.1s linear infinite}
+.wire .packet.trail,.wire.back .packet.trail{stroke-width:3;opacity:.35;stroke-dasharray:31 53}
+.wire .packet.tip,.wire.back .packet.tip{stroke-width:6;stroke-dasharray:.1 83.9}
+@keyframes send{from{stroke-dashoffset:0}to{stroke-dashoffset:-84}}
+.signal::before{content:"";height:6px;width:6px;background:currentColor;border-radius:50%;animation:reply 1.65s ease-out infinite}
+@keyframes reply{from{box-shadow:0 0 0 0 currentColor}to{box-shadow:0 0 0 5px transparent}}
+.still .packet,.still .signal::before{animation-play-state:paused}
+.still .wire:has(.packet) path:first-child{opacity:1}
+.still .packet{visibility:hidden}
+@media(prefers-reduced-motion:reduce){.wire .packet{display:none}}
+.developer .count{font:var(--small) ui-monospace,monospace;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.station[data-stage="2"]{border-color:color-mix(in srgb,var(--active) 44%,var(--line))}
+.station:is([data-stage="6"],[data-stage="2"]) .ticket:not(:first-of-type):not(.queued){height:88px;padding-block:8px}
+.station:is([data-stage="6"],[data-stage="2"]) .ticket:not(:first-of-type):not(.queued) .hint{display:flex}
+@media(max-width:700px){
+ .stationHead .symbol{display:grid}.developer .count{font-size:16px}
+ .mapInfo{gap:4px;padding-inline:8px}#motion{padding-inline:6px}
+}
+.sectionLabel{display:flex;align-items:center;gap:6px;color:var(--muted);border-top:1px solid var(--line);padding:10px 4px 0;margin-top:8px;font-size:13px;font-weight:600}
+.queueEmpty{padding:10px 4px 4px;color:var(--muted);font-size:13px}
+.station[data-stage="6"] .ticket.queued{height:62px;padding-block:6px;background:var(--quiet)}
+.station[data-stage="6"] .ticket.queued .hint{display:none}
+.station.busy,.station.busy .ticket{border-color:var(--active)}
+.station.busy .ticket{background:color-mix(in srgb,var(--active) 6%,var(--bg))}
+.station.busy small,#reviewStatus{color:var(--active);font-weight:600}
+.stationHead>span:nth-child(2){min-width:0}
+.role,.role>div{min-width:0}.role span{overflow-wrap:anywhere}
+.stationHead small,#reviewStatus{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mapInfo{max-width:calc(100% - 24px)}
+.mapInfo b,.mapInfo button{flex:none}
+#reviewStatus{padding-left:10px;border-left:1px solid var(--line)}
+#mapMeta:empty{display:none}
+@media(max-width:700px){
+ .sectionLabel,.queueEmpty{font-size:16px}
+ .mapInfo{max-width:calc(100% - 16px)}
+ .mapInfo #mapDemo{padding:4px 6px}
+ .station[data-stage="6"] .ticket.queued{height:64px}
+}
+#capacity,.stepper,.actions,.reviewSlot{display:flex;align-items:center}
+#capacity{gap:12px;margin-right:auto;flex-wrap:wrap}
+.heading{gap:16px}
+.stepper{gap:4px;padding:2px 4px 2px 10px;border-radius:10px;border:1px solid var(--line);font-size:13px}
+.stepper span{color:var(--muted);margin-right:3px}
+.stepper b{min-width:22px;text-align:center}
+.stepper button{display:grid;place-items:center;width:32px;height:32px;color:var(--active);border-radius:7px;font-size:19px}
+button:disabled:not(.flying){cursor:default;opacity:.38}
+.flying{overflow:hidden}
+.flying.queued .hint,.flying.short .hint{display:none}
+#retire{color:var(--active);margin-left:8px;text-decoration:underline;text-underline-offset:3px}
+.stepper button:enabled:hover,.reviewSlot:is(button):hover{background:var(--tint)}
+#capacityNote{margin:0 0 10px;color:var(--gold);font-size:13px}
+.actions{gap:6px;justify-content:flex-end;flex-wrap:wrap;font-size:13px;margin:6px 0 0;color:var(--muted)}
+.actions button{padding:6px 10px;min-height:34px}
+.actions .plain{border:1px solid var(--line);background:var(--bg)}
+.station .actions{margin-top:4px}
+.doneText{color:var(--green);margin-right:auto}
+.reviewSlot{font-size:14px;padding:6px 8px;gap:6px;background:var(--quiet);border-radius:7px;width:100%;margin-top:4px}
+.reviewSlot small{color:var(--muted)}
+.reviewSlot b{margin-left:auto;color:var(--active)}
+.reviewSlot svg{width:14px}
+#notice{position:fixed;z-index:12;left:50%;transform:translateX(-50%);bottom:24px;max-width:calc(100vw - 32px);padding:10px 18px;background:var(--text);color:var(--bg);border-radius:10px;width:max-content}
+#notice.failed{background:var(--red)}
+dialog{width:min(400px,calc(100vw - 32px));background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 12px 54px #131d3730;overflow-wrap:anywhere}
+dialog::backdrop{background:#0a132c5c}
+dialog h2{font-size:19px;margin:10px 0}
+#dialogTask,dialog p{color:var(--muted)}
+dialog p{line-height:1.6}
+#dialogDemo{color:var(--gold)}
+dialog .actions{margin-top:22px}
+.actions [data-action="delete"],#confirmAction.danger{color:var(--red);background:var(--bg);border:1px solid currentColor}
+#confirmAction:disabled{opacity:.45;cursor:not-allowed}
+#deleteCheck{display:block;margin-top:14px;line-height:1.6}
+#deleteId{display:block;width:100%;font:inherit;color:inherit;background:var(--quiet);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:6px}
+@media(max-width:900px){
+ .heading{flex-wrap:wrap;gap:8px}
+ #capacity{order:4;flex:1 0 100%;gap:6px}
+ .stepper{flex:1;justify-content:space-between;gap:0;padding:2px 4px 2px 8px}
+ .stepper span{margin-right:auto}
+ .station .actions button{font-size:16px;min-height:42px}
+}
+@media(max-width:420px){
+ .stepper{font-size:12px;padding-left:5px}
+ .stepper button{width:28px;height:36px}
+ .stepper b{min-width:12px}
+}
+</style>
+<a class="skip" href="#tasks" id="skip">跳到任务</a>
+<main class="map">
+<header>
+<div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5z" fill="currentColor" stroke-width="1.4"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg>Codex Flow</div>
+<span>/</span><span id="project"></span><span id="sample" hidden>示例数据</span>
+<span id="sync"></span><button id="refresh" aria-label="刷新看板" title="刷新看板"></button>
+</header>
+<div id="error" role="alert" class="notice" hidden></div>
+<div class="heading">
+<h1>任务进度</h1>
+<div id="capacity" hidden>
+<div class="stepper" role="group" aria-label="实施占用与上限"><span>实施并发</span><button id="workerLess" aria-label="降低实施上限">−</button><b id="workers"></b><button id="workerMore" aria-label="提高实施上限">+</button></div>
+<div class="stepper" role="group" aria-label="审查对话数量"><span>Reviewer</span><button id="reviewLess" aria-label="减少临时 Reviewer">−</button><b id="reviewers"></b><button id="reviewMore" aria-label="新增临时 Reviewer">+</button></div>
+</div>
+<button id="motion" class="plain" aria-pressed="false" hidden>暂停动效</button>
+<div class="modes" role="group" aria-label="视图">
+<button id="map" aria-pressed="true">画布</button>
+<button id="listMode" aria-pressed="false">列表</button>
+</div>
+</div>
+<div id="capacityNote" hidden role="status"></div>
+<div id="surface">
+<section class="team" aria-label="团队分工" id="team"></section>
+<div class="playback" hidden id="playback">
+<span><b>T-22</b>　<span id="scene"></span></span>
+<div class="controls">
+<button class="plain" id="return" hidden>返回项目</button>
+<button class="plain" id="step">下一步</button>
+<button class="primary" id="play">播放演示</button>
+</div>
+</div>
+<section id="canvas" aria-label="任务流转画布">
+<div id="viewport" tabindex="0" aria-label="拖动画布，方向键平移，加减键缩放，按 0 查看全图">
+<svg id="dots" aria-hidden="true"><defs><pattern id="gridPattern" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="currentColor"/></pattern></defs><rect width="100%" height="100%" fill="url(#gridPattern)"/></svg>
+<div id="world"></div>
+</div>
+<div class="mapInfo"><b id="mapCount"></b><span id="mapMeta"></span><span id="reviewStatus" hidden></span><button id="mapDemo" class="plain" hidden>查看演示</button></div>
+<span id="mapNote">拖动画布平移 · 滚轮缩放 · 点选任务查看交接</span>
+<div id="tools" role="group" aria-label="画布缩放">
+<button id="minus" aria-label="缩小" title="缩小"></button>
+<button id="scale" aria-label="恢复原始大小" title="恢复原始大小"></button>
+<button id="plus" aria-label="放大" title="放大"></button>
+<button id="fit" aria-label="查看全图" title="查看全图"></button>
+</div>
+<aside id="inspect" hidden aria-label="选中任务的交接详情">
+<div class="inspectorHead"><b id="inspectTitle"></b><button id="closeInfo" aria-label="关闭详情"></button></div>
+<div id="inspectBody"></div>
+</aside>
+</section>
+<nav aria-label="按状态筛选" id="tabs"></nav>
+<div id="tasks" tabindex="-1">
+<div class="grid head" id="head"></div>
+<section id="list" aria-label="任务" aria-busy="true"></section>
+</div>
+<div class="sr" id="updates" role="status" aria-atomic="true"></div>
+<footer><span><span id="boardKind">只读看板</span> · 请在 Lead 对话中提出需求或反馈。</span><button class="plain" hidden id="preview">查看流转演示</button></footer>
+</div>
+</main>
+<div id="notice" hidden role="status"></div>
+<dialog id="confirmDialog" aria-labelledby="dialogTitle" aria-describedby="dialogText">
+<div id="dialogTask"></div><h2 id="dialogTitle"></h2>
+<p id="dialogText"></p><p id="dialogDemo">仅演示，不操作真实项目。</p>
+<label id="deleteCheck" hidden>输入任务编号 <b id="deleteTask"></b> 确认删除<input id="deleteId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64"></label>
+<div class="actions"><button class="plain" id="cancelAction" autofocus>取消</button><button class="primary" id="confirmAction"></button></div>
+</dialog>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const icons={
+ map:'M3 3h6v6H3zM15 15h6v6h-6zM9 6h6a3 3 0 0 1 3 3v6M3 17h5m-2-2v4',
+ stack:'m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4',
+ cross:'M6 6l12 12M18 6 6 18',plus:'M5 12h14M12 5v14',minus:'M5 12h14',
+ fit:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+ direction:'M2 12h19m-6-6 6 6-6 6',stop:'M6 12h12',lines:'M3 5h18M3 12h18M3 19h18',
+ lead:'M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM19 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM7 17h10M8 17c5 0 1-10 9-10',
+ deputy:'m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16',
+ reviewer:'M17 9V5H4v15h13v-2M9 11l4 4L22 6',
+ refresh:'M20 10a8 8 0 1 0-.7 6M20 4v6h-6',
+ arrow:'m9 5 7 7-7 7',check:'m5 12 5 5L20 7',
+ approved:'M21 12a9 9 0 1 1-9-9M8 12l4 4 9-11',
+ blocked:'M12 3 2 20h20L12 3ZM12 9v4m0 3v.2',
+ revise:'M4 10h11a5 5 0 0 1 0 10h-2M10 4l-6 6 6 6',
+ review:'M2 12q10-15 20 0-10 15-20 0ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+ assign:'M12 3a9 9 0 1 0 9 9M12 3v9h9a9 9 0 0 0-9-9Z',
+ ready:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2'
+}
+function icon(name){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ const p=document.createElementNS(svg.namespaceURI,'path')
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+ p.setAttribute('d',icons[name]);svg.append(p);return svg
+}
+function el(tag,cls='',value){
+ const n=document.createElement(tag);n.className=cls
+ if(value!=null)n.textContent=value
+ return n
+}
+$('refresh').append(icon('refresh'))
+const roles={lead:'Lead',deputy:'副手',reviewer:'Reviewer',coder:'协作开发'}
+const deliveries={pending:'待发送',inflight:'发送待核对',sent:'已发送，待接收',received:'已接收'}
+const stages=['派发','开发','审查','验证','确认']
+const kinds={
+ created:['待建对话','blue','ready','Lead 创建任务'],
+ assign:['开发中','blue','assign','派发任务'],
+ ready:['待送审','blue','ready','交付候选'],
+ review:['审查中','active','review','发起审查'],
+ changes:['待返修','red','revise','审查退回'],
+ revise:['返修中','red','revise','要求返修'],
+ blocked:['有阻塞','gold','blocked','反馈阻塞'],
+ approved:['待验证','active','approved','审查通过'],
+ verified:['待确认','green','ready','验证通过'],
+ closed:['已结束','muted','approved','结束跟进']
+}
+// Position belongs to the last acknowledged stage. Sending alone never completes a step.
+function developerName(t){
+ return t.deputy?'副手':t.developer==null?'尚未分配':'实施 '+String(t.developer).padStart(2,'0')
+}
+function actor(t,key,e=t.events.at(-1)){
+ if(key==='reviewer'&&e?.reviewer>1)return 'Reviewer '+String(e.reviewer).padStart(2,'0')
+ return key==='coder'?developerName(t):roles[key]
+}
+function communicating(e){
+ return e.delivery==='sent'||(e.delivery==='received'&&e.kind==='review')
+}
+function directRepair(e){
+ return e.kind==='changes'&&['deputy','coder'].includes(e.destination)
+}
+function reviewSummary(tasks){
+ const waiting=tasks.filter(t=>t.reviewPosition).sort((a,b)=>a.reviewPosition-b.reviewPosition)
+ const active=[],handoffs=[]
+ for(const t of tasks){
+  const e=t.events.at(-1)
+  if(e.kind==='review'&&e.delivery==='received')active.push(t.id)
+  else if(e.kind==='review'&&e.delivery!=='pending')handoffs.push(t.id+' '+(e.delivery==='sent'?'待接收':'发送待核对'))
+  else if(e.source==='reviewer'&&['pending','inflight'].includes(e.delivery))handoffs.push(t.id+' '+(e.delivery==='pending'?'结果待发送':'发送待核对'))
+ }
+ const status=active.length?'正在审查 '+active.join('、'):handoffs.join('、')||'当前空闲'
+ return {status,waiting,active}
+}
+function state(task){
+ let position=0,round=0
+ const e=task.events.at(-1), k=e.kind
+ for(const item of task.events){
+  if(item.delivery!=='received')continue
+  if(item.kind==='review')round++
+  position=directRepair(item)?1:({assign:1,revise:1,review:2,approved:3,verified:4})[item.kind]??position
+ }
+ const [label,tone,symbol,action]=kinds[k]
+ const repair=directRepair(e)&&e.delivery==='received'
+ const transit=e.delivery!=='received', sender=actor(task,e.source),recipient=actor(task,e.destination)
+ const role=task.reviewPosition?'Reviewer':transit&&e.delivery!=='sent'?sender:recipient||(['created','verified'].includes(k)?'Lead':'—')
+ const coder=developerName(task)
+ const queue=task.reviewPosition
+ const threadState=task.deleted?'实施对话已删除':task.archived?'实施对话已归档':''
+ const next=threadState?threadState+'，任务记录已保留。':e.waiting?'已回到原实施对话，等待空闲实施名额。':task.cleaned?'独立工作树已移除，分支已保留。':task.merged&&k==='verified'?'本地合并完成，可结束任务。':repair?coder+' 已收到 Reviewer 的修改意见，修复并验证后直接提交复审。':queue?'审查队列第 '+queue+' 位。Reviewer 按提交顺序逐项接收。':transit?({
+  pending:sender+' 尚未向 '+recipient+' 发送通知。',
+  inflight:sender+' 需核对发往 '+recipient+' 的通知，请勿重复发送。',
+  sent:'通知已发送，等待 '+recipient+' 接收。'
+ })[e.delivery]:({
+  created:'Lead 为任务新建独立实施对话。',assign:coder+' 完成开发和测试后，直接提交 Reviewer 审查。',ready:'Lead 核对改动范围和测试结果，再交给 Reviewer。',
+  review:'Reviewer 已收到第 '+round+' 轮审查请求。需修改时直接通知 '+coder+'，通过后通知 Lead。',changes:'Lead 汇总审查意见，交回原开发对话。',
+  revise:coder+' 按意见修改并直接提交复审。',blocked:'Lead 处理'+(e.source==='reviewer'?'审查':'开发')+'中的阻塞，必要时向你确认。',
+  approved:'Lead 验证本次审查通过的版本。',verified:task.localMerge?'核对候选和目标分支后确认合并，或仅结束任务。':'请在 Lead 确认后续操作。'
+ })[k]
+ const message=threadState|| (e.waiting?'等待实施名额':task.cleaned?'已清理工作树':task.merged?'已在本地合并':repair?'已接收，待修复并复审':queue?(round?'等待复审 · 第 '+(round+1)+' 轮':'等待 Reviewer 接收'):transit?deliveries[e.delivery]:({
+  created:'等待创建实施对话',assign:'已接收，待送审',ready:'已接收，待核对候选',review:'已接收，待回复 · 第 '+round+' 轮',
+  changes:'已接收，待安排返修',revise:'已接收，待重新送审',blocked:'已接收，待处理阻塞',
+  approved:'已接收，待验证',verified:'等待用户确认',closed:'已停止跟进'
+ })[k])
+ const group=k==='closed'?4:queue?2:transit||['blocked','changes','revise'].includes(k)?1:k==='verified'?3:2
+ return {k,position,role,next,message,group,round,communicating:communicating(e),at:Math.max(task.deleted||0,task.archived||0,task.cleaned||0,task.merged||0,e.updated??e.at),transit,
+  label:e.waiting?'等待返修':task.merged&&k==='verified'?'已合并':repair?'返修中':queue?'排队第 '+queue+' 位':transit?action:label,tone:queue?'blue':transit?'gold':tone,symbol:transit?'ready':symbol,
+  rank:k==='review'?(queue?-2:-3):transit?-1:['blocked','changes','revise','ready','review','created','assign','approved','verified','closed'].indexOf(k)}
+}
+// Playback is local to the example. It never posts events to the team.
+const scenes=[
+ ['created','received','Lead 创建任务 T-22，放入任务栈'],
+ ['assign','sent','Lead 新建实施 01，派发 T-22'],
+ ['assign','received','实施 01 接收任务，开始开发'],
+ ['review','pending','实施 01 直接提交审查，排在第 3 位','导出单测通过，请检查大文件导出和中途取消。'],
+ ['review','pending','Reviewer 接收 T-24，T-22 前移一位'],
+ ['review','pending','Reviewer 接收 T-26，T-22 排到首位'],
+ ['review','sent','实施 01 已发送，等待 Reviewer 接收'],
+ ['review','received','Reviewer 正在审查 T-22，T-27 排队中'],
+ ['changes','sent','Reviewer 直接将修改意见发给实施 01','取消后进度提示仍在，需要清理。'],
+ ['changes','received','实施 01 在原对话返修，Reviewer 审查 T-27'],
+ ['review','pending','实施 01 直接提交复审，等待 T-27 审完','已修复进度提示，新增 3 项测试均通过。'],
+ ['review','inflight','T-27 审查结束，复审通知发送待核对'],
+ ['review','sent','实施 01 已发送复审请求'],
+ ['review','received','Reviewer 已接收复审请求'],
+ ['approved','sent','Reviewer 通过复审，通知 Lead','取消场景已覆盖，未发现阻断问题。'],
+ ['approved','received','Lead 收到审查结果'],
+ ['verified','received','Lead 验证通过','测试通过，等待用户确认。'],
+ ['closed','received','用户确认，结束跟进']
+]
+const demoTime=Math.floor(Date.now()/1000)
+let scene=0,timer=null
+const capacityDemo={limit:2,pool:[{number:1,state:'active'}],reviews:new Map(),actions:new Map(),serial:1}
+function simulate(tasks){
+ const d=capacityDemo
+ for(const t of tasks){
+  t.localMerge=true
+  if(t.id==='T-20')t.merged=demoTime-86*60
+  const changes=d.actions.get(t.id)
+  if(changes){
+   if(changes.merged)t.merged=changes.merged
+   if(changes.closed&&t.events.at(-1).kind==='verified')t.events.push({kind:'closed',delivery:'received',at:changes.closed,candidate:t.events.at(-1).candidate})
+   t.cleaned=changes.cleaned
+   t.archived=changes.archived;t.deleted=changes.deleted
+  }
+  if(t.id==='T-25'&&d.started){
+   t.developer=6;t.ref='flow/keyboard-nav';t.target='main'
+   t.events.push({kind:'assign',source:'lead',destination:'coder',delivery:'received',at:demoTime})
+  }
+ }
+ const pending=tasks.filter(t=>t.reviewPosition).sort((a,b)=>a.reviewPosition-b.reviewPosition)
+ // Remember the owner per candidate so a later re-review can use another slot.
+ const key=(t,e)=>t.id+':'+e.candidate.head
+ const busy=new Map()
+ for(const t of tasks){
+  for(const e of t.events){
+   if(e.kind!=='review'&&e.source!=='reviewer')continue
+   const owner=d.reviews.get(key(t,e))
+   if(owner){
+    e.reviewer=owner
+    if(e.kind==='review')e.delivery='received'
+   }
+  }
+  const e=t.events.at(-1)
+  if(e.kind==='review'&&e.delivery!=='pending'){
+   busy.set(e.reviewer||1,t.id)
+   delete t.reviewPosition
+  }
+ }
+ for(const slot of d.pool){
+  slot.task=busy.get(slot.number)
+  if(slot.task)continue
+  if(slot.state==='draining'){slot.state='archived';continue}
+  if(d.pool.length===1)continue
+  const t=pending.find(t=>t.reviewPosition)
+  if(!t)continue
+  const e=t.events.at(-1)
+  d.reviews.set(key(t,e),slot.number)
+  slot.task=t.id
+  e.reviewer=slot.number;e.delivery='received'
+  delete t.reviewPosition
+ }
+ d.pool=d.pool.filter(s=>s.state!=='archived')
+ pending.filter(t=>t.reviewPosition).forEach((t,i)=>t.reviewPosition=i+1)
+ const running=tasks.filter(t=>t.events.at(-1).kind==='assign'||(t.events.at(-1).kind==='changes'&&t.events.at(-1).delivery==='received')).map(t=>t.id)
+ return {pool:d.pool,limits:{running,limit:d.limit,reviewers:d.pool.filter(s=>s.state==='active').length,repairs:[]}}
+}
+function demoAction(action,t,value){
+ const d=capacityDemo
+ if(action==='limit'){
+  if(value>d.limit&&value>Math.max(2,data.limits.running.length))d.started=true
+  d.limit=value
+ }else if(action==='add')d.pool.push({number:++d.serial,state:'active'})
+ else if(action==='remove'){
+  const extra=d.pool.slice(1).reverse().filter(s=>s.state==='active')
+  const slot=extra.find(s=>!s.task)||extra[0]
+  if(slot)slot.state='draining'
+ }else if(t){
+  const changes=d.actions.get(t.id)||{}
+  changes[{merge:'merged',finish:'closed',cleanup:'cleaned',archive:'archived',delete:'deleted'}[action]]=Date.now()/1000
+  d.actions.set(t.id,changes)
+ }
+ data=example();draw(true)
+}
+let submitting=false,noticeTimer
+function notice(text,failed=false){
+ clearTimeout(noticeTimer)
+ const n=$('notice')
+ n.hidden=false;n.textContent=text;n.classList.toggle('failed',failed)
+ noticeTimer=setTimeout(()=>n.hidden=true,failed?8000:3800)
+}
+function controls(){
+ const limits=data.limits
+ $('capacity').hidden=!limits
+ if(!limits)return
+ const pool=data.pool||[],can=data.demo||data.control
+ const running=limits.running.length
+ $('workers').textContent=running+' / '+limits.limit
+ $('reviewers').textContent=limits.reviewers
+ $('capacity').title='实施占用 / 上限，Reviewer 为可接单对话数'
+ for(const [id,action,value,disable] of [
+  ['workerLess','limit',limits.limit-1,limits.limit<=1],['workerMore','limit',limits.limit+1,limits.limit>=64],
+  ['reviewLess','remove',0,limits.reviewers<=1],['reviewMore','add',0,!limits.reviewers||pool.some(s=>s.state==='uncertain')]]){
+  const button=$(id)
+  button.hidden=!can;button.disabled=disable||submitting
+  button.onclick=()=>requestAction(action,null,value)
+ }
+ const hints=[]
+ if(running>limits.limit)hints.push('暂停新派发，等待实施名额释放')
+ if(limits.repairs.length)hints.push(limits.repairs.join('、')+' 等待返修名额')
+ if(limits.dispatch?.length)hints.push('待 Lead 派发 '+limits.dispatch.join('、'))
+ if(pool.some(s=>s.state==='uncertain'))hints.push('临时对话创建待 Lead 核对')
+ if(pool.some(s=>s.state==='draining'))hints.push('临时 Reviewer 停止接单，本轮结束后归档')
+ $('capacityNote').textContent=hints.join(' · ')
+ if(data.control&&pool.some(s=>s.state==='draining')){
+  const retry=el('button','','重试归档')
+  retry.id='retire';retry.onclick=()=>requestAction('retire')
+  $('capacityNote').append(retry)
+ }
+ $('capacityNote').hidden=!hints.length
+}
+function taskActions(t){
+ const e=t.events.at(-1),box=el('div','actions')
+ if(!data.control&&!data.demo)return
+ const add=(label,action)=>{
+  const button=el('button',action==='merge'?'primary':'plain',label)
+  button.dataset.action=action
+  button.setAttribute('aria-label',t.id+' '+label)
+  button.onclick=()=>requestAction(action,t)
+  box.append(button)
+ }
+ if(e.kind==='verified'){
+  if(t.merged)box.append(el('span','doneText','已合并'))
+  else if(t.localMerge)add('确认合并','merge')
+  else box.append(el('span','', '合并由 Lead 处理'))
+  add('结束任务','finish')
+ }else if(e.kind==='closed'){
+  if(t.cleaned)box.append(el('span','doneText','已清理工作树'))
+  else if(t.merged)add('清理工作树','cleanup')
+  if((t.dedicated||data.demo&&t.developer&&!t.deputy)&&!t.deleted){
+   if(t.archived)add('永久删除对话','delete')
+   else add('归档对话','archive')
+  }
+ }
+ return box.childElementCount?box:null
+}
+function requestAction(action,t,value){
+ if(submitting||(!data.demo&&!data.control))return
+ if(data.demo)pauseDemo()
+ const rev=data.revision,demo=!!data.demo,c=t?.events.at(-1).candidate
+ const explain={
+  add:['新增临时 Reviewer','在当前项目新建一个独立的 Codex 对话。核对身份后即可从共享队列接单。'],
+  remove:['减少一位 Reviewer','优先归档空闲的临时对话。正在审查的对话会先完成本轮，常驻 Reviewer 始终保留。'],
+  retire:['重试归档','仅归档已停止接单并且已空闲的临时对话。'],
+  merge:['确认本地合并','仅将 '+t?.target+' 从 '+c?.base.slice(0,10)+' 快进到 '+c?.head.slice(0,10)+'。保留任务分支和工作树，不推送。'],
+  finish:['结束任务',t?.merged?'停止跟进，仍可单独清理工作树。':'结束后不再提供合并操作。代码保持原样，保留工作树。'],
+  archive:['归档对话',(data.desktopArchive?'将通过 Codex 客户端归档本任务的':'仅归档本任务的')+(t?developerName(t):'')+' 对话。可在 Codex 中恢复。保留任务记录、代码和工作树。'],
+  delete:['永久删除对话','将永久删除本任务的'+(t?developerName(t):'')+' 对话及其聊天内容，无法恢复。任务交接记录、代码和工作树不受影响。'],
+  cleanup:['清理独立工作树','移除 '+t?.ref+' 的干净工作树。保留分支和任务记录。有改动或忽略文件时取消清理。']
+ }[action]
+ const run=async()=>{
+  if(demo){demoAction(action,t,value);notice('已更新演示，项目未改变');return}
+  if(!$('error').hidden||rev!==data.revision){notice('进度已变化，请刷新后重试',true);return}
+  submitting=true;controls()
+  notice(action==='archive'&&data.desktopArchive?'正在通过 Codex 客户端归档…':'正在处理…')
+  const body=JSON.stringify({action,value,task:t?.id,head:c?.head,revision:rev,
+                             confirm:action==='delete'?$('deleteId').value:undefined})
+  try{
+   const response=await fetch('control',{method:'POST',headers:{'Content-Type':'application/json','X-Flow-Control':data.control},body})
+   const result=await response.json()
+   notice(result.message,!response.ok)
+  }catch{notice('操作结果待核对，请在 Lead 检查后再试',true)}
+  finally{submitting=false;controls();await refresh()}
+ }
+ if(!explain){run();return}
+ $('dialogTitle').textContent=explain[0]
+ $('dialogTask').textContent=t?t.id+' · '+t.title:data.project
+ $('dialogText').textContent=explain[1]
+ $('dialogDemo').hidden=!demo
+ $('confirmAction').textContent=demo?'模拟操作':explain[0]
+ const deleting=action==='delete',input=$('deleteId'),confirm=$('confirmAction')
+ $('deleteCheck').hidden=!deleting
+ $('deleteTask').textContent=deleting?t.id:''
+ input.value=''
+ confirm.classList.toggle('danger',deleting)
+ input.oninput=()=>{confirm.disabled=deleting&&input.value!==t.id}
+ input.oninput()
+ confirm.onclick=()=>{
+  if(deleting&&input.value!==t.id)return
+  $('confirmDialog').close();run()
+ }
+ $('confirmDialog').showModal()
+}
+function reviewerRows(box){
+ for(const slot of data.pool||[]){
+  const t=data.tasks.find(t=>{
+   const e=t.events.at(-1)
+   return (e.reviewer||1)===slot.number&&((e.kind==='review'&&e.delivery!=='pending')||
+     (e.source==='reviewer'&&['pending','inflight'].includes(e.delivery)))
+  })
+  const canOpen=!!data.control&&slot.state!=='uncertain'
+  const row=el(canOpen?'button':'div','reviewSlot')
+  const state=slot.state==='uncertain'?'待核对':slot.state==='draining'?'收尾中':slot.number===1?'常驻':'临时'
+  row.append(el('span','','Reviewer '+String(slot.number).padStart(2,'0')),el('small','',state),el('b','',t?.id||'—'))
+  if(canOpen){
+   row.title='打开此 Reviewer 的 Codex 对话'
+   row.append(el('small','','打开'),icon('direction'))
+   row.onclick=()=>requestAction('open',null,slot.number)
+  }
+  box.append(row)
+ }
+}
+
+function example(){
+ const now=demoTime
+ function reviewSteps(start,finish,minutes){
+  const steps=[['review',minutes,'检查候选版本和测试结果。',scene<start?'pending':'received']]
+  if(scene>=finish)steps.push(['approved',scenes.length-finish,'审查通过。'])
+  return steps
+ }
+ const tasks=[
+ ['T-22','为批量导出增加进度反馈','export-progress',false,[]],
+ ['T-24','同步失败后的重试策略','sync-retry',false,[['assign',39],...reviewSteps(4,5,24)]],
+ ['T-23','修复筛选列表闪动','list-filter',false,[['assign',48],['review',30],...(scene>=4?[['approved',14,'快速切换列表时不再闪动。']]:[])]],
+ ['T-26','补充搜索空态提示','empty-search',false,[['assign',30],...reviewSteps(5,6,21)]],
+ ['T-27','优化导入错误提示','import-error',false,[['assign',25],...(scene>=7?reviewSteps(8,11,11):[])]],
+ ['T-25','完善搜索历史的键盘导航','keyboard-nav',false,[['created',19]]],
+ ['T-21','修正跨时区日期分组','date-groups',false,[['assign',90],['review',53],['approved',41,'未发现阻断问题。'],['verified',25,'日期边界测试 32 项通过。']]],
+ ['T-20','整理快捷键说明','shortcuts',false,[['assign',140],['review',120],['approved',111],['verified',102,'文档检查通过。'],['closed',86]]]
+ ].map(([id,title,ref,deputy,steps],index)=>{
+  const coder=deputy?'deputy':'coder', events=[]
+  const senders={assign:'lead',revise:'lead',review:coder,blocked:'reviewer',changes:'reviewer',approved:'reviewer'}
+  const recipients={assign:coder,revise:coder,changes:coder,review:'reviewer'}
+  function add(kind,at,note,delivery='received'){
+   const source=senders[kind],destination=source&&(recipients[kind]||'lead')
+   const head=events.some(e=>directRepair(e)||e.kind==='revise')?'cf1a7b9':['ea36bd1','a9c2de1','bcf35ae','ac59ae6','cf07c58','513b46a','a73f5a9','63d7ace'][index]
+   const candidate=['created','assign','revise'].includes(kind)?null:{base:'b326ce9',head}
+   events.push({kind,at,note,delivery,source,destination,candidate})
+  }
+  for(const [kind,m,note,delivery] of steps)add(kind,now-m*60,note,delivery)
+  if(!index)for(const [i,[kind,delivery,,note]] of scenes.slice(0,scene+1).entries()){
+   const previous=events.at(-1)
+   if(previous?.kind===kind){previous.delivery=delivery;previous.updated=now-(scenes.length-i)*60}
+   else add(kind,now-(scenes.length-i)*60,note,delivery)
+  }
+  const assigned=events.some(e=>e.kind==='assign')
+  return {id,title,ref:assigned?'flow/'+ref:'',target:assigned?'main':'',deputy,developer:assigned?index+1:null,events}
+ })
+ tasks.filter(t=>t.events.at(-1).kind==='review'&&t.events.at(-1).delivery==='pending')
+  .sort((a,b)=>a.events.at(-1).at-b.events.at(-1).at)
+  .forEach((t,i)=>{t.reviewPosition=i+1})
+ return {...simulate(tasks),project:'Atlas',roles:{lead:true,deputy:true,reviewer:true},demo:true,tasks}
+}
+let data,tab=0,expanded,historyTask,busy=false,lastJSON='',lastSuccess=0
+const clock=at=>new Date(at*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
+function timestamp(at){
+ const d=new Date(at*1000)
+ return (d.toDateString()===new Date().toDateString()?'':(d.getMonth()+1)+'/'+d.getDate()+' ')+clock(at)
+}
+function ago(at){
+ const mins=Math.floor((Date.now()/1000-at)/60)
+ return mins<1?'刚刚':mins<60?mins+' 分钟前':mins<1440?Math.floor(mins/60)+' 小时前':Math.floor(mins/1440)+' 天前'
+}
+function route(t,e){
+ const n=el('span','route')
+ if(!e.source){n.textContent=e.kind==='created'?'Lead 已创建任务':e.kind==='verified'?'Lead 已验证':'跟进结束';return n}
+ n.append(el('span','',actor(t,e.source,e)),icon('direction'),el('span','sr','发给'),el('span','',actor(t,e.destination,e)))
+ return n
+}
+function entry(t,e,latest){
+ const n=el('div','entry'+(latest?' latest':'')),head=el('div','entryHead')
+ const at=e.updated??e.at,time=el('time','mono',timestamp(at))
+ time.dateTime=new Date(at*1000).toISOString()
+ time.title=new Date(at*1000).toLocaleString('zh-CN')
+ head.append(time,el('b','',kinds[e.kind][3]))
+ if(e.source)head.append(route(t,e),el('span','',deliveries[e.delivery]))
+ if(e.candidate)head.append(el('code','',e.candidate.head.slice(0,7)))
+ n.append(head)
+ if(e.note)n.append(el('div','note',e.note))
+ return n
+}
+function track(s){
+ const n=el('span','track'),line=el('span','rail'),fill=el('span','fill')
+ const pos=s?.position??0,closed=s?.k==='closed'
+ n.style.setProperty('--position',pos)
+ fill.style.transform='scaleX('+pos/4+')'
+ line.append(fill);n.append(line)
+ stages.forEach((name,i)=>{
+  const done=i<pos,current=s&&i===pos
+  const stage=el('span','stage '+(done?'done':current?'current':''))
+  const dot=el('i')
+  if(done)dot.append(icon('check'))
+  if(current&&!closed)stage.setAttribute('aria-current','step')
+  stage.append(dot,el('span','',name));n.append(stage)
+ })
+ if(s){
+  const marker=el('span','point')
+  if(['revise','changes','blocked','closed'].includes(s.k))marker.append(icon(s.k==='closed'?'stop':s.symbol))
+  n.append(marker)
+ }
+ return n
+}
+function drawer(task,s){
+ const box=el('div','drawer')
+ box.append(track(s))
+ if(s.next){
+  const next=el('div','next')
+  next.append(el('b','','下一步'),el('span','',s.next));box.append(next)
+ }
+ const e=task.events.at(-1),c=e.candidate,meta=el('div','candidate')
+ meta.append(el('span','','实施对话'),el('code','',developerName(task)),el('span','','编号'),el('code','',task.id))
+ if(task.ref)meta.append(el('span','','分支'),el('code','',task.ref),
+  el('span','','目标'),el('code','',task.target))
+ if(c){
+  const pair=el('code','',c.base.slice(0,7)+' → '+c.head.slice(0,7))
+  pair.title=c.base+' → '+c.head;meta.append(el('span','','候选'),pair)
+ }
+ if(task.archived)meta.append(el('span','','对话归档'),el('code','',timestamp(task.archived)))
+ if(task.deleted)meta.append(el('span','','对话删除'),el('code','',timestamp(task.deleted)))
+ box.append(meta)
+ const buttons=taskActions(task);if(buttons)box.append(buttons)
+ const details=el('div','details')
+ details.append(entry(task,e,true))
+ if(task.events.length>1){
+  const older=el('details'),history=task.events.slice(0,-1).reverse()
+  older.append(el('summary','','之前的交接 · '+history.length),...history.map(item=>entry(task,item,false)))
+  details.append(older)
+ }
+ box.append(details)
+ return box
+}
+// Reuse the last observed position, even if several notifications arrived between polls.
+function transition(wrap,s,previous){
+ if(!previous||previous===wrap.dataset.version)return
+ const from=Number(previous.split('|')[0])
+ if(!motionAllowed())return
+ const timing={duration:500,easing:'cubic-bezier(.22,1,.36,1)'}
+ const rail=wrap.querySelector('.track')
+ if(rail&&from!==s.position){
+  const offset=(from-s.position)*rail.getBoundingClientRect().width/5
+  rail.querySelector('.point').animate([{transform:'translateX('+offset+'px)'},{transform:'translateX(0)'}],timing)
+  rail.querySelector('.fill').animate([{transform:'scaleX('+from/4+')'},{transform:'scaleX('+s.position/4+')'}],timing)
+ }
+ wrap.querySelector('.route svg')?.animate([{transform:'translateX(-4px)',opacity:.35},{transform:'none',opacity:1}],timing)
+ wrap.querySelector('.status').animate([{opacity:.35},{opacity:1}],timing)
+}
+function draw(update=false){
+ const previous=new Map([...document.querySelectorAll('.task')].map(n=>[n.querySelector('.row').dataset.row,n.dataset.version]))
+ const focus=document.activeElement?.closest('article')?.querySelector('.row')?.dataset.row
+ const focusSummary=document.activeElement?.tagName==='SUMMARY'
+ const focusTab=document.activeElement?.classList.contains('tab')
+ // Store expansion by task ID before the list is removed, including on live refresh.
+ if(previous.size)historyTask=$('list').querySelector('details[open]')?.closest('article').querySelector('.row').dataset.row
+ controls()
+ $('boardKind').textContent=data.demo?'演示模式':data.control?'Lead 控制看板':'只读看板'
+ $('project').textContent=data.project
+ $('project').title=data.project
+ $('sample').hidden=!data.demo
+ $('refresh').hidden=!!data.demo
+ $('playback').hidden=!data.demo
+ $('return').hidden=!preview
+ const focusEvent=data.demo&&data.tasks[0]?.events.at(-1)
+ $('scene').textContent=focusEvent?.kind==='review'&&focusEvent.reviewer?
+  actor(data.tasks[0],'reviewer')+' 正在审查 T-22':data.demo&&data.pool?.length>1&&scene>=3&&scene<=6?
+  '多个 Reviewer 按顺序领取审查任务':scenes[scene][2]
+ $('preview').hidden=!!data.demo||!data.tasks.length
+ document.title=data.project+' · Codex Flow'
+ document.querySelector('main').className=mapMode?'map':'list'
+ $('map').setAttribute('aria-pressed',mapMode)
+ $('canvas').hidden=!mapMode
+ $('listMode').setAttribute('aria-pressed',!mapMode)
+ if(mapMode){$('list').replaceChildren();drawMap(update);return}
+ $('world').replaceChildren()
+ const columns=['编号','任务 / 实施对话','状态','当前交接','更新','']
+ $('head').replaceChildren(...columns.map((c,i)=>el('span',i===4?'time':'',c)))
+ const tasks=data.tasks.map(t=>[t,state(t)])
+ tasks.sort((a,b)=>a[1].rank-b[1].rank||(a[0].reviewPosition||0)-(b[0].reviewPosition||0)||b[1].at-a[1].at)
+ const review=reviewSummary(data.tasks)
+ $('team').replaceChildren()
+ const active=tasks.filter(([,s])=>s.k!=='closed')
+ const developers=new Set(active.map(([t])=>t.developer).filter(Boolean))
+ const members=[['lead','Lead'],['coder','实施对话'],['reviewer','Reviewer']]
+ if(active.some(([t])=>t.deputy))members.push(['deputy','副手'])
+ for(const [key,name] of members){
+  const role=el('div','role'),symbol=el('div','symbol'),desc=el('div')
+  symbol.append(icon(key==='coder'?'deputy':key))
+  const count=active.filter(([,s])=>s.role===name).length
+  const summary=key==='coder'?developers.size+' 个独立对话':!data.roles[key]?'待绑定':
+   key==='reviewer'?review.status+' · 排队 '+review.waiting.length:count?count+' 项待跟进':'已绑定'
+  desc.append(el('b','',key==='lead'?'Lead · 创建与派发':name),el('span','',summary))
+  role.append(symbol,desc);$('team').append(role)
+ }
+ const names=['全部','需关注','进行中','待确认','已结束']
+ $('tabs').replaceChildren()
+ names.forEach((name,i)=>{
+  const btn=el('button','tab',name)
+  btn.setAttribute('aria-pressed',i===tab)
+  btn.append(el('small','',tasks.filter(([,s])=>!i||s.group===i).length))
+  btn.onclick=()=>{if(data.demo)pauseDemo();tab=i;expanded=null;draw();$('tabs').children[i].focus({preventScroll:true})}
+  $('tabs').append(btn)
+  if(focusTab&&i===tab)btn.focus({preventScroll:true})
+ })
+ $('list').replaceChildren()
+ const visible=tasks.filter(([,s])=>!tab||tab===s.group)
+ if(!visible.length){
+  const empty=el('div','empty')
+  empty.append(el('b','',tasks.length?'这里暂时没有任务':'还没有任务'),el('span','',tasks.length?'切换到「全部」查看其他进度。':'在 Lead 对话里描述第一件要做的事。'))
+  if(!tasks.length){
+   const demo=el('button','plain','查看流转演示')
+   demo.onclick=showDemo;empty.append(demo)
+  }
+  $('list').append(empty)
+ }
+ const changed=[]
+ for(const [t,s] of visible){
+  const open=t.id===expanded,wrap=el('article','task'),row=el('button','grid row'),e=t.events.at(-1)
+  wrap.style.setProperty('--tone','var(--'+s.tone+')')
+  wrap.dataset.version=[s.position,s.k,e.delivery,t.events.length,s.at,t.reviewPosition].join('|')
+  row.setAttribute('aria-expanded',open);row.dataset.row=t.id
+  const text=el('span','ell'),title=el('span','ell title',t.title),sub=el('span','ell mono sub',t.ref?developerName(t)+' · '+t.ref:'尚未分配实施对话')
+  title.title=t.title;sub.title=t.ref
+  const status=el('span','status')
+  status.append(icon(s.symbol),document.createTextNode(s.label))
+  const arr=icon('arrow');arr.classList.add('arrow')
+  const id=el('span','mono ell',t.id),time=el('span','time',ago(s.at))
+  id.title=t.id;time.title=timestamp(s.at)
+  const handoff=e.source?actor(t,e.source,e)+' 发给 '+actor(t,e.destination,e):''
+  const description=[t.id,t.title,developerName(t),s.label,stages[s.position]+'阶段',handoff,s.message,s.role,t.ref,timestamp(s.at)].join('，')
+  row.setAttribute('aria-label',description)
+  const exchange=el('span','owner')
+  exchange.append(route(t,e),el('span','message',s.message))
+  if(s.communicating)status.classList.add('signal')
+  text.append(title,sub)
+  row.append(id,text,status,exchange,time,arr)
+  row.onclick=()=>{expanded=open?null:t.id;draw()}
+  wrap.append(row)
+  if(!open){const actions=taskActions(t);if(actions)wrap.append(actions)}
+  if(open){
+   const d=drawer(t,s)
+   if(historyTask===t.id&&d.querySelector('details'))d.querySelector('details').open=true
+   wrap.append(d)
+  }
+  $('list').append(wrap)
+  if(update&&previous.get(t.id)!==wrap.dataset.version){
+   transition(wrap,s,previous.get(t.id))
+   changed.push([t.id,s.label,handoff,s.message].join('，'))
+  }
+  if(focus===t.id){
+   const dest=focusSummary&&wrap.querySelector('summary')||row
+   dest.focus({preventScroll:true})
+   if(!update&&dest.matches(':focus-visible'))dest.scrollIntoView({block:'nearest'})
+  }
+ }
+ if(changed.length)$('updates').textContent=changed.join('。')
+ if(focus&&document.activeElement===document.body)$('tabs').children[tab].focus({preventScroll:true})
+}
+$('list').addEventListener('keydown',e=>{
+ const rows=[...document.querySelectorAll('.row')]
+ if(e.key==='Escape'&&expanded){expanded=null;draw();return}
+ const i=rows.indexOf(e.target)
+ if(i<0)return
+ if(['ArrowUp','ArrowDown'].includes(e.key)){
+  e.preventDefault();rows[Math.min(rows.length-1,Math.max(0,i+(e.key==='ArrowUp'?-1:1)))].focus()
+ }
+})
+// Enter the FIFO on submission. Reviewer results move to the recipient inbox on send.
+const stations=[
+ ['Lead 主对话','建任务 · 开新对话','lead','active','在 Lead 对话中提出需求'],
+ ['实施','独立对话','deputy','blue','等待任务出栈'],
+ ['Reviewer','独立审查','review','active','等待送审'],
+ ['Lead · 验收','验证与处理阻塞','reviewer','green','等待审查通过'],
+ ['确认','用户 / Lead','ready','gold','等待验证通过'],
+ ['已结束','停止跟进','approved','muted','暂无结束的任务'],
+ ['审查队列','直接提交 · 先到先审','lines','active','暂无排队任务']
+]
+const canvasView={x:0,y:0,z:1,fit:true,width:0,height:0}
+let mapMode=true,selected=null,lastMap=new Map(),compact=false
+const destinations={assign:1,revise:1,ready:3,changes:3,blocked:3,review:2,approved:3,verified:4,closed:5}
+function journey(t){
+ const path=[0]
+ for(const e of t.events){
+  if(e.kind==='review'&&path.at(-1)!==6)path.push(6)
+  if(e.delivery!=='received'&&!(e.source==='reviewer'&&e.delivery==='sent'))continue
+  const next=directRepair(e)?1:destinations[e.kind]
+  if(next!=null&&next!==path.at(-1))path.push(next)
+ }
+ return path
+}
+function projectView(){
+ const v=canvasView
+ const transform='translate('+v.x+'px, '+v.y+'px) scale('+v.z+')'
+ if($('world').style.transform!==transform){
+  $('world').getAnimations().forEach(a=>a.cancel())
+  $('world').style.transform=transform
+ }
+ $('scale').textContent=Math.round(100*v.z)+'%'
+ $('gridPattern').setAttribute('patternTransform','translate('+v.x+' '+v.y+') scale('+Math.max(.6,v.z)+')')
+}
+function fitMap(){
+ const v=canvasView,port=$('viewport')
+ if(!v.width||!port.clientWidth)return
+ v.fit=true
+ v.z=Math.min(1.2,port.clientWidth/v.width,(port.clientHeight-112)/v.height)
+ v.x=(port.clientWidth-v.width*v.z)/2
+ v.y=(port.clientHeight-v.height*v.z)/2
+ projectView()
+}
+function zoom(z,x=$('viewport').clientWidth/2,y=$('viewport').clientHeight/2){
+ const v=canvasView
+ z=Math.max(Math.min(.25,v.z),Math.min(2.25,z))
+ v.x=x-(x-v.x)*z/v.z;v.y=y-(y-v.y)*z/v.z
+ v.z=z;v.fit=false;projectView()
+}
+function pan(dx,dy){
+ canvasView.fit=false;canvasView.x+=dx;canvasView.y+=dy;projectView()
+}
+const port=$('viewport')
+let drag=null
+port.onpointerdown=e=>{
+ if(e.button!==0||e.target.closest('button'))return
+ drag=[e.clientX,e.clientY];port.setPointerCapture(e.pointerId);port.classList.add('drag')
+}
+port.onpointermove=e=>{
+ if(!drag||!port.hasPointerCapture(e.pointerId))return
+ pan(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY]
+}
+port.onlostpointercapture=()=>{drag=null;port.classList.remove('drag')}
+port.addEventListener('wheel',e=>{
+ e.preventDefault()
+ const rect=port.getBoundingClientRect()
+ zoom(canvasView.z*Math.exp(-e.deltaY*.002),e.clientX-rect.left,e.clientY-rect.top)
+},{passive:false})
+port.onkeydown=e=>{
+ if(e.key==='Escape')closeInspector()
+ if(e.target!==port)return
+ const delta={ArrowUp:[0,56],ArrowDown:[0,-56],ArrowLeft:[56,0],ArrowRight:[-56,0]}[e.key]
+ if(delta){e.preventDefault();pan(...delta)}
+ if(e.key==='+'||e.key==='=')zoom(canvasView.z*1.2)
+ if(e.key==='-')zoom(canvasView.z/1.2)
+ if(e.key==='0')fitMap()
+}
+for(const name of ['minus','plus','fit'])$(name).append(icon(name))
+$('closeInfo').append(icon('cross'))
+$('minus').onclick=()=>zoom(canvasView.z/1.2)
+$('plus').onclick=()=>zoom(canvasView.z*1.2)
+$('scale').onclick=()=>zoom(1)
+$('fit').onclick=fitMap
+$('mapDemo').onclick=showDemo
+function closeInspector(){
+ const old=selected
+ selected=null;drawMap()
+ lastMap.get(old)?.card.focus({preventScroll:true})
+}
+$('closeInfo').onclick=closeInspector
+$('inspect').onkeydown=e=>{if(e.key==='Escape')closeInspector()}
+function inspectTask(t,s){
+ const wasOpen=$('inspectBody').querySelector('details[open]')
+ const restore=document.activeElement?.tagName==='SUMMARY'
+ $('inspect').hidden=false
+ $('inspect').style.left=lastMap.get(t.id)?.x>canvasView.width/2?'12px':'auto'
+ $('inspectTitle').textContent=t.id+' · '+t.title
+ $('inspect').style.setProperty('--tone','var(--'+s.tone+')')
+ const content=drawer(t,s)
+ if(wasOpen&&content.querySelector('details'))content.querySelector('details').open=true
+ $('inspectBody').replaceChildren(content)
+ if(restore)content.querySelector('summary')?.focus({preventScroll:true})
+}
+function ticket(t,s){
+ const e=t.events.at(-1),card=el('button','ticket'),summary=el('span','summary')
+ card.dataset.ticket=t.id
+ card.style.setProperty('--tone','var(--'+s.tone+')')
+ card.setAttribute('aria-pressed',selected===t.id)
+ const status=t.reviewPosition?(s.round?'复审 · ':'')+s.label:s.transit?({pending:'待发送',sent:'待接收',inflight:'发送待核对'})[e.delivery]:s.k==='review'?s.label+' · 第 '+s.round+' 轮':s.label
+ summary.append(el('span','mono ell',t.id),el('span','status',status))
+ if(s.communicating)summary.querySelector('.status').classList.add('signal')
+ const hint=el('span','hint')
+ if(t.reviewPosition){
+  hint.append(el('span','',developerName(t)+' · 等待'+(s.round?'复审':'审查')))
+ }else if(s.k==='review'&&!s.transit){
+  const reviewer=data.pool?.length>1?'Reviewer '+String(e.reviewer||1).padStart(2,'0'):'等待 Reviewer 回复'
+  hint.append(el('span','',developerName(t)+' · '+reviewer))
+ }else if(e.source){
+  hint.append(el('span','',actor(t,e.source,e)),icon('direction'),el('span','',actor(t,e.destination,e)))
+  if(s.transit)hint.append(el('span','ell','· '+(directRepair(e)?'返修':kinds[s.k][3])))
+ }else hint.textContent=s.message
+ card.title=[t.id,t.title,developerName(t),s.label,s.message,s.next].filter(Boolean).join(' · ')
+ card.setAttribute('aria-label',card.title)
+ card.append(summary,el('span','ell title',t.title),hint)
+ card.onclick=()=>{
+  if(selected===t.id){closeInspector();return}
+  selected=t.id;drawMap();$('closeInfo').focus({preventScroll:true})
+ }
+ return card
+}
+function svgPart(parent,tag,attrs={}){
+ const n=document.createElementNS('http://www.w3.org/2000/svg',tag)
+ for(const [key,value] of Object.entries(attrs))n.setAttribute(key,value)
+ parent.append(n);return n
+}
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
+let paused=false
+function syncMotion(){
+ const off=paused||reducedMotion.matches||document.hidden||!$('error').hidden
+ document.body.classList.toggle('still',off)
+ $('motion').hidden=reducedMotion.matches
+ $('motion').setAttribute('aria-pressed',paused)
+ $('motion').textContent=paused?'开启动效':'暂停动效'
+ if(off){
+  modeTransition?.skipTransition()
+  document.getAnimations().forEach(a=>{if(a.effect?.getTiming().iterations===1)a.finish()})
+ }
+}
+$('motion').onclick=()=>{paused=!paused;syncMotion()}
+reducedMotion.addEventListener('change',syncMotion)
+function motionAllowed(){return !document.body.classList.contains('still')&&!reducedMotion.matches&&!!port.animate}
+// Only a developer endpoint needs a task key. Reviewers share one FIFO.
+function edgeKey(a,b,id){
+ return a+'-'+b+([a,b].includes(1)?':'+id:'')
+}
+function connect(wires,code,d,theta,tone,mode,used,label,back=false){
+ const color=back?'red':tone
+ const cls=(back?' back':'')+(mode?' lit':used.has(code)?' used':'')+(mode==='pending'?' pending':'')
+ const group=svgPart(wires,'g',{class:'wire'+cls,'data-link':code})
+ group.style.setProperty('--edge','var(--'+color+')')
+ const line=svgPart(group,'path',{d})
+ const length=line.getTotalLength(),origin=line.getPointAtLength(0),tip=line.getPointAtLength(length)
+ svgPart(group,'circle',{cx:origin.x,cy:origin.y,r:4})
+ svgPart(group,'polygon',{points:'0,0 -10,-5 -10,5',transform:'translate('+tip.x+' '+tip.y+') rotate('+theta+')'})
+ if(mode==='signal'){
+  // Fixed spacing produces the same travel speed on short and long edges.
+  for(const [cls,delay] of [['trail',19],['beam',0],['tip',-12]]){
+   const packet=svgPart(group,'path',{d,class:'packet '+cls})
+   packet.style.animationDelay=-(1100+Number(document.timeline.currentTime||0)%1100-delay*1100/84)+'ms'
+  }
+ }
+ if(label){
+  const [text,x,y]=label
+  const tag=el('span','edgeLabel'+cls,text)
+  tag.dataset.code=code
+  tag.style.cssText='left:'+x+'px;top:'+y+'px;--edge:var(--'+color+')'
+  $('world').append(tag)
+ }
+ return line
+}
+function layoutGraph(wires,nodes,lanes,connections,used){
+ const links=new Map()
+ function place(n,x,y){
+  n.x=x;n.y=y
+  n.box.style.left=x+'px';n.box.style.top=y+'px'
+  n.height=n.box.offsetHeight
+  n.bottom=y+n.height
+ }
+ const [stack,,reviewer,verify,confirm,closed,queue]=nodes
+ const left=20,right=380,top=compact?20:46+24*Math.max(0,lanes.filter(l=>l.repair).length-1)
+ let bottom=top
+ for(const lane of lanes){
+  place(lane,right,bottom)
+  bottom=lane.bottom+12
+ }
+ if(compact){
+  place(stack,left,top)
+  place(queue,left,stack.bottom+32)
+  const y=Math.max(queue.bottom+86,bottom+28)
+  place(reviewer,left,y);place(verify,right,y)
+  const last=Math.max(reviewer.bottom,verify.bottom)+68
+  place(confirm,right,last);place(closed,left,last)
+ }else{
+  const h=Math.max(data.demo?404:0,bottom-top-12,stack.height,queue.height,reviewer.height)
+  for(const [n,x] of [[stack,left],[queue,740],[reviewer,1100]])place(n,x,top+Math.round((h-n.height)/2))
+  const y=top+h+68
+  place(verify,1100,y);place(confirm,740,y);place(closed,right,y)
+ }
+ canvasView.width=compact?664:1384
+ canvasView.height=Math.max(verify.bottom,confirm.bottom,closed.bottom)+20
+ wires.setAttribute('width',canvasView.width);wires.setAttribute('height',canvasView.height)
+ function wire(a,b,d,theta,label,id,back=false){
+  const key=edgeKey(a,b,id)
+  links.set(key,connect(wires,key,d,theta,stations[b][3],connections.get(key),used,label,back))
+ }
+ function curve(x,y,u,v){
+  return 'M '+x+' '+y+' C '+(x+(u-x)*.52)+' '+y+' '+(u+(x-u)*.52)+' '+v+' '+u+' '+v
+ }
+ function side(a,b,text,dy=66,back=false){
+  const start=nodes[a],end=nodes[b],rev=start.x>end.x
+  const x=start.x+(rev?0:264),u=end.x+(rev?264:0),y=start.y+dy,v=end.y+dy
+  wire(a,b,curve(x,y,u,v),rev?180:0,[text,(x+u)/2,(y+v)/2-17],null,back)
+ }
+ function vertical(a,b,text,dx=132,back=false){
+  const start=nodes[a],end=nodes[b],x=start.x+dx
+  const y=back?start.y:start.bottom,v=back?end.bottom:end.y
+  wire(a,b,'M '+x+' '+y+' V '+v,back?-90:90,[text,x+38,(y+v)/2],null,back)
+ }
+ const repairing=lanes.some(lane=>lane.repair)
+ const singleReview=lanes.filter(lane=>lane.reviewing).length===1
+ const returns=lanes.filter(l=>l.repair||used.has(edgeKey(2,1,l.id))||l.arrivals.includes(2))
+ lanes.forEach((lane,i)=>{
+  const offset=(i+1)/(lanes.length+1)
+  const sy=stack.y+20+(stack.height-40)*offset
+  const ly=queue.y+18+(queue.height-36)*offset
+  const y=lane.y+lane.height/2,x=compact?lane.x:lane.x+264,u=compact?queue.x+264:queue.x
+  if(!compact||lane.path.length<=2||used.has(edgeKey(0,1,lane.id))||lane.justStarted){
+   wire(0,1,curve(stack.x+264,sy,lane.x,y-(compact?16:0)),0,null,lane.id)
+  }
+  if(!compact||lane.path.length!==1){
+   wire(1,6,curve(x,y,u,ly),compact?180:0,null,lane.id)
+  }
+  const repairKey=edgeKey(2,1,lane.id)
+  if(lane.repair||(!repairing&&lane.reviewing&&(singleReview||lane.id===selected))||used.has(repairKey)||lane.arrivals.includes(2)){
+   const ty=y+12,channel=Math.max(0,returns.indexOf(lane)),gap=channel*24
+   if(compact){
+    const sy=reviewer.y+26+gap
+    wire(2,1,'M '+(reviewer.x+264)+' '+sy+' H 344 Q 360 '+sy+' 360 '+(sy-16)+' V '+(ty+12)+' Q 360 '+ty+' 372 '+ty+' H 380',
+     0,[lane.reviewing?'需修改':'返修',330,sy-18],lane.id,true)
+   }else{
+    const sx=reviewer.x+124-Math.min(100,gap),ex=lane.x+264,top=Math.min(queue.y-26,reviewer.y-26,ty-28)-gap
+    wire(2,1,'M '+sx+' '+reviewer.y+' V '+(top+12)+' q 0 -12 -12 -12 H '+(ex+60)+' q -12 0 -12 12 V '+(ty-12)+' q 0 12 -12 12 H '+ex,
+     180,[lane.reviewing?'需修改时直接返修':returns.length>1?lane.id+' 返修':'直接返修',queue.x+132,top],lane.id,true)
+   }
+  }
+  const escalation=edgeKey(1,3,lane.id)
+  if(connections.has(escalation)||used.has(escalation)||lane.escalate){
+   const ex=verify.x+86
+   wire(1,3,'M '+(lane.x+264)+' '+y+' h 14 V '+(verify.y-26)+' H '+ex+' V '+verify.y,90,null,lane.id)
+  }
+  // Lead may reopen an approved candidate even after verification.
+  for(const from of [3,4]){
+   const key=edgeKey(from,1,lane.id)
+   if(!connections.has(key)&&!used.has(key)&&!lane.arrivals.includes(from))continue
+   const start=nodes[from],mid=start.y-26,endX=lane.x+264
+   wire(from,1,'M '+(start.x+86)+' '+start.y+' V '+mid+' H '+(endX+14)+' V '+(y+18)+' H '+endX,180,null,lane.id,true)
+  }
+ })
+ if(used.has('3-6')){
+  const x=queue.x+210
+  wire(3,6,'M '+(verify.x+44)+' '+verify.y+' V '+(verify.y-36)+' H '+x+' V '+queue.bottom,-90,null)
+ }
+ if(compact){
+  vertical(6,2,'送审',96)
+  side(2,3,'反馈 Lead');vertical(3,4,'验证通过');side(4,5,'结束跟进')
+ }else{
+  side(6,2,'送审',78)
+  vertical(2,3,'反馈 Lead');side(3,4,'验证通过');side(4,5,'结束跟进')
+ }
+ return links
+}
+// Measure the current presentation before replacing the graph. Retarget even mid-flight.
+const settle={duration:530,easing:'cubic-bezier(.22,1,.36,1)'}
+function captureMap(world){
+ const matrix=new DOMMatrixReadOnly(getComputedStyle(world).transform)
+ const frame=world.getBoundingClientRect(),scale=matrix.a||1
+ function point(node){
+  const r=node.getBoundingClientRect()
+  return {x:(r.left-frame.left)/scale,y:(r.top-frame.top)/scale,h:r.height/scale,w:r.width/scale}
+ }
+ const boxes=new Map(),cards=new Map(),edges=new Map(),tags=new Map(),buttons=new Map()
+ for(const n of world.querySelectorAll('[data-owner]'))buttons.set(n.dataset.owner,point(n))
+ for(const n of world.querySelectorAll('.station')){
+  boxes.set(n.dataset.lane?'lane:'+n.dataset.lane:n.dataset.stage,{...point(n),node:n})
+ }
+ for(const n of world.querySelectorAll('[data-ticket],[data-flight]')){
+  cards.set(n.dataset.ticket||n.dataset.flight,{...point(n),flying:!!n.dataset.flight})
+ }
+ for(const g of world.querySelectorAll('.wire')){
+  const path=g.querySelector('path')
+  edges.set(g.dataset.link,{d:getComputedStyle(path).d,start:point(g.querySelector('circle')),end:point(g.querySelector('polygon'))})
+ }
+ for(const n of world.querySelectorAll('.edgeLabel'))tags.set(n.dataset.code,point(n))
+ return {boxes,cards,edges,tags,buttons,transform:matrix.toString(),point}
+}
+function shift(node,dx,dy,options=settle){
+ if(Math.abs(dx)+Math.abs(dy)<.4)return
+ node.animate([{translate:dx+'px '+dy+'px'},{translate:'0px 0px'}],options)
+}
+function animateLayout(world,old,stations,links){
+ const offsets=new Map()
+ for(const n of stations){
+  const box=n.box,key=box.dataset.lane?'lane:'+box.dataset.lane:box.dataset.stage,prev=old.boxes.get(key)
+  if(!prev){
+   box.animate([{opacity:0,translate:'0 -8px'},{opacity:1,translate:'0 0'}],{...settle,duration:320})
+   continue
+  }
+  old.boxes.delete(key)
+  const dx=prev.x-n.x,dy=prev.y-n.y
+  offsets.set(n,{dx,dy})
+  shift(box,dx,dy)
+  if(Math.abs(prev.h-n.height)>.5){
+   box.animate([{height:prev.h+'px'},{height:n.height+'px'}],settle)
+   for(const child of box.querySelectorAll('.idle,.queueEmpty,.reviewSlot')){
+    child.animate([{opacity:.2},{opacity:1}],{duration:240})
+   }
+  }
+ }
+ for(const prev of old.boxes.values()){
+  const ghost=prev.node.cloneNode(true)
+  ghost.classList.remove('station');ghost.classList.add('departing')
+  ghost.inert=true;ghost.setAttribute('aria-hidden','true')
+  ghost.querySelectorAll('.ticket,.actions').forEach(n=>n.remove())
+  Object.assign(ghost.style,{left:prev.x+'px',top:prev.y+'px',height:prev.h+'px'})
+  world.append(ghost)
+  ghost.animate([{opacity:.78},{opacity:0,translate:'0 -6px'}],{duration:170,fill:'forwards'}).onfinish=()=>ghost.remove()
+ }
+ for(const [code,path] of links){
+  const g=path.parentNode,prev=old.edges.get(code)
+  if(!prev){g.animate([{opacity:0},{opacity:1}],{duration:260});continue}
+  const next=getComputedStyle(path).d
+  if(prev.d&&prev.d!==next&&next&&next!=='none'){
+   for(const line of g.querySelectorAll('path'))line.animate([{d:prev.d},{d:next}],settle)
+   for(const [part,start] of [['circle',prev.start],['polygon',prev.end]]){
+    const node=g.querySelector(part),end=old.point(node)
+    shift(node,start.x-end.x,start.y-end.y)
+   }
+  }
+ }
+ for(const tag of world.querySelectorAll('.edgeLabel')){
+  const start=old.tags.get(tag.dataset.code)
+  if(start){const end=old.point(tag);shift(tag,start.x-end.x,start.y-end.y)}
+ }
+ return offsets
+}
+function moveTicket(before,after,links){
+ const card=after.card
+ const route=after.path.slice(Math.max(0,before.path.length-1))
+ const flying=card.cloneNode(true)
+ flying.classList.add('flying');flying.tabIndex=-1;flying.disabled=true;flying.setAttribute('aria-hidden','true')
+ flying.dataset.flight=card.dataset.ticket;flying.removeAttribute('data-ticket')
+ $('world').append(flying);flying.style.left='0';flying.style.top='0'
+ const width=card.offsetWidth,height=card.offsetHeight
+ if(height<70)flying.classList.add('short')
+ flying.style.width=width+'px';flying.style.height=height+'px'
+ const points=[]
+ let total=0
+ function add(x,y){
+  const last=points.at(-1)
+  if(last)total+=Math.hypot(last.x-x,last.y-y)
+  points.push({x,y,d:total})
+ }
+ add(before.x+((before.w||width)-width)/2,before.y+((before.h||height)-height)/2)
+ // Don't double back to a port the card has already passed when interrupted.
+ if(!before.flying)for(let i=1;i<route.length;i++){
+  const link=links.get(edgeKey(route[i-1],route[i],card.dataset.ticket))
+  if(!link)continue
+  const length=link.getTotalLength(),count=Math.min(75,Math.max(12,Math.ceil(length/10)))
+  for(let j=0;j<=count;j++){
+   const pt=link.getPointAtLength(length*j/count)
+   add(pt.x-width/2,pt.y-height/2)
+  }
+ }
+ add(after.x,after.y)
+ const frames=[]
+ // Arc-length samples remove the speed jump at the two ends of each connector.
+ let index=1
+ for(let i=0;i<=60;i++){
+  const t=i/60,d=total*t
+  while(index<points.length-1&&points[index].d<d)index++
+  const a=points[index-1],b=points[index],f=(d-a.d)/(b.d-a.d||1)
+  const x=i===60?after.x:a.x+(b.x-a.x)*f
+  const y=i===60?after.y:a.y+(b.y-a.y)*f
+  const lift=Math.sin(Math.PI*t)
+  frames.push({x,y,lift})
+ }
+ const duration=Math.min(1150,390+total*.52)
+ // Round corners where the card leaves a stack and joins a curved line.
+ const smooth=frames.map(({x,y,lift},i)=>{
+  if(i>0&&i<60){
+   x=(frames[i-1].x+2*x+frames[i+1].x)/4
+   y=(frames[i-1].y+2*y+frames[i+1].y)/4
+  }
+  return {transform:'translate('+x+'px,'+(y-6*lift)+'px) scale('+(1-.065*lift)+')'}
+ })
+ const animation=flying.animate(smooth,{duration,easing:'cubic-bezier(.32,.02,.2,1)'})
+ animation.onfinish=()=>flying.remove()
+ card.animate([{opacity:0},{offset:.90,opacity:0},{opacity:1}],{duration})
+ const actions=card.nextElementSibling
+ if(actions?.dataset.owner)actions.animate([{opacity:0},{offset:.80,opacity:0},{opacity:1}],{duration})
+}
+function drawMap(update=false){
+ if(!data||!mapMode)return
+ const world=$('world'),focus=document.activeElement?.dataset.ticket
+ compact=port.clientWidth<930
+ const prior=motionAllowed()&&world.querySelector('.station')?captureMap(world):null
+ world.getAnimations().forEach(a=>a.cancel())
+ const wires=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ wires.setAttribute('class','wires');wires.setAttribute('aria-hidden','true')
+ world.replaceChildren(wires)
+ const connections=new Map(),used=new Set(),current=new Map(),lanes=[]
+ function station(i,label=stations[i][0],role=stations[i][1]){
+  const [,,symbol,tone]=stations[i]
+  const box=el('section','station'+(i===0?' stack':i===1?' developer':'')),head=el('div','stationHead')
+  box.dataset.stage=i
+  box.style.setProperty('--ink','var(--'+tone+')')
+  const mark=el('span','symbol'),desc=el('span'),count=el('span','count')
+  mark.append(icon(symbol));desc.append(el('b','',label),el('small','',role))
+  head.append(mark,desc,count);box.append(head);world.append(box)
+  return {box,count,size:0}
+ }
+ const nodes=stations.map((_,i)=>i===1?null:station(i))
+ const review=reviewSummary(data.tasks)
+ const [stack,,reviewer,,,,queue]=nodes
+ const stackLabel=el('div','sectionLabel','任务栈')
+ stackLabel.prepend(icon('stack'));stack.box.append(stackLabel)
+ reviewer.box.querySelector('small').textContent=review.active.length>1?'并行审查 · '+review.active.length+' 项':review.status
+ reviewer.box.classList.toggle('busy',!!review.active.length)
+ if(data.pool?.length>1||data.control)reviewerRows(reviewer.box)
+ const queueLabel=el('div','sectionLabel','等待审查 · '+review.waiting.length+' 项')
+ queueLabel.prepend(icon('lines'))
+ queue.box.append(queueLabel)
+ if(!review.waiting.length)queue.box.append(el('div','queueEmpty','暂无排队任务'))
+ const pendingLabel=el('div','sectionLabel','交接状态')
+ const changes=[]
+ if(!data.tasks.some(t=>t.id===selected)){selected=null;$('inspect').hidden=true}
+ for(const t of data.tasks){
+  const s=state(t),path=journey(t),index=path.at(-1),event=t.events.at(-1)
+  const card=ticket(t,s),prev=lastMap.get(t.id)
+  const version=[s.k,t.events.length,event.delivery,t.reviewPosition,event.waiting,t.merged,t.cleaned,t.archived,t.deleted].join('|')
+  let node=nodes[index]
+  // Keep the originating conversation visible while its candidate is with Lead or Reviewer.
+  if([1,2,6].includes(index)||(index===3&&['blocked','ready','changes'].includes(s.k))||(index===0&&event.delivery==='sent')||(s.k==='revise'&&s.transit)){
+   const context=directRepair(event)&&s.transit?'等待接收修改意见':index===0?'待接收':index===1?'实施对话':index===2?'已送 Reviewer':s.label
+   const lane=station(1,developerName(t),context)
+   lane.box.dataset.lane=t.id;lane.id=t.id;lane.path=path;lane.repair=directRepair(event);lane.reviewing=index===2&&s.k==='review'
+   lane.escalate=index===3&&path.at(-2)===1
+   lane.justStarted=update&&(!prev||prev.index===0)
+   lane.arrivals=update?path.filter((_,i)=>i>=(prev?.path.length??1)-1&&path[i+1]===1):[]
+   if(index===2||index===6)used.add(edgeKey(1,6,t.id))
+   lanes.push(lane)
+   if(index===1)node=lane
+   else lane.count.textContent=t.id
+   if(t.id===selected)lane.box.classList.add('focused')
+  }
+  if(path.at(-1)===6&&path.at(-2)===3)used.add('3-6')
+  if(!t.reviewPosition){
+   if(index===6&&!pendingLabel.parentNode)queue.box.append(pendingLabel)
+   node.box.append(card)
+   const buttons=taskActions(t)
+   if(buttons){buttons.dataset.owner=t.id;node.box.append(buttons)}
+  }
+  node.size++
+  current.set(t.id,{card,index,path,version,node})
+  if(t.id===selected){
+   node.box.classList.add('focused')
+   for(let i=1;i<path.length;i++)used.add(edgeKey(path[i-1],path[i],t.id))
+   inspectTask(t,s)
+  }
+  if(update&&version!==prev?.version)changes.push(card.title)
+  const target=directRepair(event)?1:destinations[s.k]
+  if((!s.transit&&!s.communicating)||t.reviewPosition)continue
+  const origin=event.source==='reviewer'?2:s.transit?index:path.at(-2)
+  const key=edgeKey(origin,target,t.id)
+  if(s.communicating)connections.set(key,'signal')
+  else if(!connections.has(key)&&s.transit)connections.set(key,'pending')
+ }
+ for(const t of review.waiting){
+  const card=current.get(t.id).card
+  card.classList.add('queued')
+  queue.box.insertBefore(card,pendingLabel.parentNode?pendingLabel:null)
+ }
+ if(!lanes.length){
+  const lane=station(1)
+  lane.path=[];lane.arrivals=[];lane.box.append(el('div','idle',stations[1][4]));lanes.push(lane)
+ }
+ nodes.forEach((n,i)=>{
+  if(!n)return
+  n.count.textContent=n.size
+  if(!n.size&&i!==6){
+   const idle=i===2&&review.status==='当前空闲'&&review.waiting.length?'下一项 · '+review.waiting[0].id:stations[i][4]
+   n.box.append(el('div','idle ell',idle))
+  }
+  n.height=n.box.offsetHeight
+ })
+ $('mapCount').textContent=current.size+' 项任务'
+ $('reviewStatus').hidden=!current.size
+ $('reviewStatus').textContent=review.status+'  ·  排队 '+review.waiting.length+' 项'
+ $('reviewStatus').title=review.waiting.map(t=>t.id+' '+t.title).join(' → ')
+ $('mapMeta').textContent=current.size?'':data.demo?'· 演示画布':data.control?'· Lead 控制':'· 只读'
+ $('mapDemo').hidden=!!data.demo
+ const links=layoutGraph(wires,nodes,lanes,connections,used)
+ for(const item of current.values()){
+  item.x=item.node.x+item.card.offsetLeft+1;item.y=item.node.y+item.card.offsetTop+1
+ }
+ if(prior){
+  const offsets=animateLayout(world,prior,[...nodes.filter(Boolean),...lanes],links)
+  if(canvasView.fit)fitMap()
+  if(prior.transform!==getComputedStyle(world).transform){
+   world.animate([{transform:prior.transform},{transform:world.style.transform}],settle)
+  }
+  for(const [id,item] of current){
+   const card=item.card,prev=lastMap.get(id),live=prior.cards.get(id)
+   const start=prev?{...prev,...live}:{index:0,x:nodes[0].x+13,y:nodes[0].y+104,path:[0]}
+   if((update&&(start.index!==item.index||start.path.length<item.path.length))||live?.flying){
+    moveTicket(start,item,links)
+   }else if(!live){
+    card.animate([{opacity:0,translate:'0 -12px'},{opacity:1,translate:'0 0'}],settle)
+   }else{
+    const {dx,dy}=offsets.get(item.node)||{dx:0,dy:0}
+    // Earlier siblings can themselves be changing height. Measure the live offset.
+    const ow=card.offsetWidth,oh=card.offsetHeight
+    if(Math.abs(start.h-oh)>.5||Math.abs(start.w-ow)>.5){
+     card.animate([{height:start.h+'px',width:start.w+'px',overflow:'hidden'},{height:oh+'px',width:ow+'px',overflow:'hidden'}],settle)
+     card.querySelector('.hint').animate([{opacity:0},{opacity:1}],settle)
+    }
+    const adjust=(element,origin)=>shift(element,origin.x-item.node.x-element.offsetLeft-1-dx,origin.y-item.node.y-element.offsetTop-1-dy)
+    adjust(card,start)
+    const actions=card.nextElementSibling
+    if(actions?.dataset.owner){
+     const pos=prior.buttons.get(id)
+     if(pos)adjust(actions,pos)
+     else actions.animate([{opacity:0},{opacity:1}],settle)
+    }
+    if(prev?.version!==item.version)card.querySelector('.status').animate([{opacity:.25},{opacity:1}],{duration:220})
+   }
+  }
+ }
+ else if(canvasView.fit)fitMap()
+ lastMap=current
+ if(focus)current.get(focus)?.card.focus({preventScroll:true})
+ if(changes.length)$('updates').textContent=changes.join('。')
+}
+new ResizeObserver(()=>{
+ if(!mapMode||!data)return
+ if(compact!==(port.clientWidth<930)){canvasView.fit=true;drawMap()}
+ else if(canvasView.fit)fitMap()
+}).observe(port)
+let modeTransition,requestedMap=mapMode
+const viewScroll={map:0,list:0}
+function changeMode(mode){
+ const next=mode==='map'
+ if(!data||next===requestedMap)return
+ requestedMap=next
+ modeTransition?.skipTransition()
+ if(next===mapMode)return
+ const swap=()=>{
+  // A second click can reverse the request before the snapshot finishes.
+  if(next!==requestedMap||mapMode===next)return
+  viewScroll[mapMode?'map':'list']=window.scrollY
+  mapMode=next
+  draw()
+  window.scrollTo(0,viewScroll[mode])
+ }
+ const slide=next?'-14px':'14px'
+ if(!motionAllowed()){swap();return}
+ if(!document.startViewTransition){
+  swap()
+  const surface=$('surface')
+  surface.getAnimations().forEach(a=>a.cancel())
+  surface.animate([{opacity:0,translate:slide+' 0'},{opacity:1,translate:'0 0'}],
+   {duration:240,easing:settle.easing})
+  return
+ }
+ document.documentElement.style.setProperty('--slide',slide)
+ const transition=document.startViewTransition(swap)
+ modeTransition=transition
+ // Skipping an in-flight capture rejects ready even though the DOM update still runs.
+ transition.ready.catch(()=>{})
+ transition.finished.finally(()=>{if(modeTransition===transition)modeTransition=null})
+}
+
+$('skip').onclick=e=>{e.preventDefault();$(mapMode?'viewport':'tasks').focus()}
+const preview=location.hash==='#demo'&&location.protocol!=='file:'
+window.addEventListener('hashchange',()=>{if(preview!==(location.hash==='#demo')&&location.protocol!=='file:')location.reload()})
+function showDemo(){location.hash='demo'}
+$('return').onclick=()=>{location.hash=''}
+$('preview').onclick=showDemo
+$('map').prepend(icon('map'))
+$('listMode').prepend(icon('lines'))
+$('map').onclick=()=>changeMode('map')
+$('listMode').onclick=()=>changeMode('list')
+function pauseDemo(){
+ clearInterval(timer);timer=null
+ $('play').textContent=scene===scenes.length-1?'重新播放':'播放演示'
+}
+function advance(){
+ if(!data?.demo)return
+ if(!mapMode&&tab){tab=0;expanded=null}
+ if((scene===0||scene===8)&&data.limits.running.length>=data.limits.limit){
+  pauseDemo()
+  notice('实施名额已满，调高上限后可继续演示')
+  return
+ }
+ scene=(scene+1)%scenes.length
+ if(scene===0){
+  capacityDemo.started=false
+  capacityDemo.reviews.clear();capacityDemo.actions.clear()
+  for(const s of capacityDemo.pool)s.task=null
+ }
+ data=example()
+ draw(scene!==0)
+ if(scene===scenes.length-1||!timer)pauseDemo()
+ $('step').textContent=scene===scenes.length-1?'回到开头':'下一步'
+}
+$('step').onclick=()=>{pauseDemo();advance()}
+$('play').onclick=()=>{
+ if(!data?.demo)return
+ if(timer){pauseDemo();return}
+ if(scene===scenes.length-1)advance()
+ $('play').textContent='暂停播放'
+ timer=setInterval(advance,2200)
+}
+async function refresh(){
+ if(busy)return
+ busy=true
+ try{
+  const response=preview||location.protocol==='file:'?null:await fetch('data',{cache:'no-store',signal:AbortSignal.timeout(6000)})
+  if(response&&!response.ok)throw Error()
+  const payload=response?await response.json():{demo:true}
+  const serialized=JSON.stringify(payload)
+  if(serialized!==lastJSON){
+   data=payload.demo?example():payload;draw(!!lastJSON);lastJSON=serialized
+  }else{
+   const times=new Map(data.tasks.map(t=>[t.id,state(t).at]))
+   document.querySelectorAll('.row').forEach(r=>{r.querySelector('.time').textContent=ago(times.get(r.dataset.row))})
+  }
+  lastSuccess=Date.now();$('error').hidden=true
+  $('sync').textContent=data.demo?'本地演示':(data.control?'Lead 控制 · ':'只读 · ')+'同步于 '+clock(lastSuccess/1000)
+ }catch{
+  $('error').hidden=false
+  $('error').textContent=lastSuccess?'连接中断，保留 '+clock(lastSuccess/1000)+' 的快照。请在 Lead 对话中核对进度。':'无法读取进度，请从 Lead 对话重新打开看板。'
+ }finally{syncMotion();busy=false;$('list').setAttribute('aria-busy','false')}
+}
+$('cancelAction').onclick=()=>$('confirmDialog').close()
+$('refresh').onclick=refresh
+refresh()
+setInterval(()=>{if(!document.hidden&&!data?.demo&&!submitting)refresh()},5000)
+document.addEventListener('visibilitychange',()=>{syncMotion();if(document.hidden)pauseDemo();else if(!data?.demo)refresh()})
+</script>
+</html>

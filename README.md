@@ -4,13 +4,44 @@
 
 A personal collection of reusable [Agent Skills](https://agentskills.io/specification) — portable, self-contained folders of instructions, scripts, and references that teach a coding agent how to do a specific job well.
 
-Every skill follows the open `SKILL.md` convention, so it works with Claude Code, Codex, Cursor, OpenCode, DeepSeek Harness, and any other host that reads the standard. Nothing here is tied to one vendor.
+Each skill follows the open `SKILL.md` convention. Claude Code, Codex, Cursor and other compatible hosts can read the instructions. Features such as addressed message delivery depend on the tools available in the host.
 
 ## Skills
 
 | Skill | What it does |
 | --- | --- |
+| [`codex-flow`](skills/codex-flow/SKILL.md) | Launch a Codex App team from the current conversation. Each task has its own implementation thread, Reviewers check exact commits and a local board tracks progress. |
 | [`macos-proxy-leak-audit`](skills/macos-proxy-leak-audit/SKILL.md) | Audits WebRTC and DNS leaks on macOS behind Clash Verge / TUN, traces where system DNS really comes from, and isolates the foreign browser without breaking domestic WebRTC. |
+
+### [codex-flow](skills/codex-flow/SKILL.md)
+
+[Install the skill](#install), then open a Git project in Codex App. The current conversation becomes Lead and identifies the project from its working directory. Use one macOS or Linux host with Python 3.9+ and a recent Git. Rex is optional.
+
+#### Start a team
+
+> `$codex-flow` Start a team for this project. Create or reuse one independent Reviewer. Allow assignment, review, revision and result messages. Open the read-only board.
+
+Give Lead a task in the same conversation.
+
+> Add a regression test for search. Use an isolated worktree and allow local commits. Return the review and test results here and wait for my merge decision.
+
+Lead puts the task on the stack, then opens a dedicated implementation conversation when a slot is free. The default is two implementation slots and one permanent Reviewer. A deputy participates only on request.
+
+- The implementation conversation submits the exact commit directly to the shared review queue. Each Reviewer takes one task at a time in submission order.
+- Reviewers send changes directly back to the original conversation. Revised commits rejoin the end of the queue. Approvals and blockers go to Lead for verification or a decision.
+- Ask `$codex-flow status` to inspect the team. Launching again reuses it. To adjust capacity, tell Lead “Set the implementation limit to three, add one temporary Reviewer and open the control board.” Each temporary Reviewer gets a separate conversation and finishes any current review before retiring.
+
+#### Use the board
+
+| Mode | What you can do |
+| --- | --- |
+| Demo | Open the local copy of [board.html](skills/codex-flow/assets/board.html) or run `python3 -I -B skills/codex-flow/scripts/board.py --demo` from the repository root. Play or step through fictional tasks. |
+| Read-only (default) | Follow handoffs on the canvas (画布) and inspect evidence in the list (列表). Switching views preserves zoom, pan, list filters, expanded details and each view’s scroll position until you reload. |
+| Private controls | Adjust capacity and separately confirm an eligible local fast-forward merge, task closure and worktree cleanup. After closure, archive the task conversation. Permanent deletion requires a further confirmation with the task ID. Both conversation actions preserve code and task history. |
+
+Keep live board links private. The [managed control board](skills/codex-flow/references/handoffs.md#desktop-archive) connects to Codex App at launch and can archive while Lead is idle. If the host job ends, ask Lead to reopen the board.
+
+The [handoff guide](skills/codex-flow/references/handoffs.md) covers setup, [board navigation](skills/codex-flow/references/handoffs.md#local-browser-board) and recovery. Delivery requires an active, authorized conversation, a trusted thread ID and Codex App tools. Other clients can use manual handoffs. The skill never merges automatically. Independent Codex review cannot satisfy a cross-family review requirement.
 
 ### [macos-proxy-leak-audit](skills/macos-proxy-leak-audit/SKILL.md)
 
@@ -36,6 +67,7 @@ Pick the skills and agents interactively, or install one directly:
 
 ```bash
 npx skills add real-jacket/skills --skill macos-proxy-leak-audit -a claude-code
+npx skills add real-jacket/skills --skill codex-flow -a codex
 ```
 
 Add `-g` to install for all projects instead of the current one.
@@ -78,9 +110,13 @@ skills/
 ├── .claude-plugin/
 │   └── marketplace.json   # makes the repo installable as a plugin marketplace
 ├── .github/workflows/
-│   └── validate.yml       # CI: validator + shellcheck
+│   └── validate.yml       # CI runs validation, Python tests and ShellCheck
 ├── skills/
+│   ├── codex-flow/
 │   └── macos-proxy-leak-audit/
+├── tests/
+│   ├── test_codex_board.py
+│   └── test_codex_flow.py
 ├── scripts/
 │   └── validate-skills.mjs
 ├── template/
@@ -98,12 +134,14 @@ skills/
 
    ```bash
    node scripts/validate-skills.mjs
+   python3 -B -m unittest discover -s tests -q
    ```
 
-The validator checks that frontmatter parses, the name matches the directory, the description is long enough to trigger reliably, every `references/` and `scripts/` path mentioned in `SKILL.md` actually exists, bundled scripts are executable, and `marketplace.json` lists exactly the skills that exist. CI runs the same check plus `shellcheck` on every bundled shell script.
+The validator checks that frontmatter parses, the name matches the directory, the description is long enough to trigger reliably, every `references/` and `scripts/` path mentioned in `SKILL.md` actually exists, bundled scripts are executable, and `marketplace.json` lists exactly the skills that exist. CI also runs ShellCheck and the Codex Flow tests. The tests require Python 3.11+ and use temporary Git worktrees and simulated conversation tools. See the [client checks](skills/codex-flow/references/handoffs.md#client-checks) for UI and delivery verification.
 
 ## Safety
 
+- `codex-flow` stores plaintext briefs, thread IDs and handoffs per Git project in `~/.local/state/codex-flow/`. Keep secrets out of the notes and redact output before sharing.
 - `skills/macos-proxy-leak-audit/scripts/audit-macos-leaks.sh` is read-only. It does not change network settings.
 - Its output contains local network details. Review and redact before sharing.
 - Any `networksetup -set*`, Clash config edit, or restart requires explicit confirmation — the skill instructs the agent to ask first.

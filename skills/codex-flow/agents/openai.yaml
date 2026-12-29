@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Flow"
+  short_description: "每个任务独立实施，可调整实施并发和 Reviewer 数量，副手按需协助"
+  default_prompt: "用 $codex-flow 在当前项目建队，创建或复用一个独立 Reviewer。由 Lead 创建任务并为每个任务新建实施对话，允许派发、直接送审、返修、复审和结果通知。副手仅在我指定时参与。打开只读看板，等我在这里给出任务。"
